@@ -26,8 +26,18 @@ WORKDIR /var/www/html
 # Copy existing application directory contents
 COPY . /var/www/html
 
-# Install dependencies
-RUN composer install --optimize-autoloader --no-dev
+# Install dependencies (without running post-install scripts first)
+RUN composer install --optimize-autoloader --no-dev --no-scripts
+
+# Remove problematic service providers from config for production
+RUN sed -i '/Laravel\\Pail\\PailServiceProvider/d' config/app.php || true
+RUN sed -i '/Laravel\\Sail\\SailServiceProvider/d' config/app.php || true
+
+# Generate optimized autoloader (without post-scripts)
+RUN composer dump-autoload --optimize --no-scripts
+
+# Clear any existing config cache
+RUN php artisan config:clear || true
 
 # Copy nginx configuration
 COPY nginx.conf /etc/nginx/nginx.conf
