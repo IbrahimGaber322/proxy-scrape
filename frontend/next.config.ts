@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   images: {
     domains: ['images.unsplash.com'], // Allow external images
   },
+  output: 'standalone', // For optimized Docker production builds
 };
 
 export default nextConfig;

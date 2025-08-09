@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: proxyscrape_mysql_dev
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: proxyscrape
+      MYSQL_USER: proxyscrape
+      MYSQL_PASSWORD: proxyscrape
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_dev_data:/var/lib/mysql
+    networks:
+      - proxyscrape_dev_network
+
+  # Laravel Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: proxyscrape_backend_dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/var/www/html
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=proxyscrape
+      - DB_USERNAME=proxyscrape
+      - DB_PASSWORD=proxyscrape
+      - APP_ENV=local
+      - APP_DEBUG=true
+    depends_on:
+      - mysql
+    networks:
+      - proxyscrape_dev_network
+
+  # Golang Proxy Service
+  proxy-service:
+    build:
+      context: ./proxy-service
+      dockerfile: Dockerfile
+    container_name: proxyscrape_proxy_service_dev
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./proxy-service:/app
+    networks:
+      - proxyscrape_dev_network
+
+  # Next.js Frontend (Development with Hot Reload)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: proxyscrape_frontend_dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000/api
+      - WATCHPACK_POLLING=true
+      - NODE_ENV=development
+    depends_on:
+      - backend
+    networks:
+      - proxyscrape_dev_network
+
+volumes:
+  mysql_dev_data:
+
+networks:
+  proxyscrape_dev_network:
+    driver: bridge
