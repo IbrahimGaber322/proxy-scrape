@@ -1,92 +1,280 @@
 # ProxyScrape Technical Assessment
 
-A full-stack web scraping service built with Laravel (PHP), Next.js (React), and Golang microservice.
+A full-stack web scraping service built with Laravel (PHP), Next.js (React), and Golang microservice for ProxyScrape technical assessment.
 
-## Architecture Overview
+## 🏗️ Architecture Overview
 
-- **Backend**: Laravel API with MySQL database for storing scraped product data
-- **Frontend**: Next.js React application for displaying products
+- **Backend**: Laravel 12 API with MySQL database for storing scraped product data
+- **Frontend**: Next.js 15 React application with TypeScript and Tailwind CSS
 - **Microservice**: Golang proxy management service for rotating proxies
-- **Database**: MySQL for persistent product storage
+- **Database**: MySQL 8.0 for persistent product storage
+- **Containerization**: Docker support for easy deployment
 
-## Project Structure
+## 📁 Project Structure
 
 ```
 proxy-scrape/
-├── backend/          # Laravel PHP application
-├── frontend/         # Next.js React application
-├── proxy-service/    # Golang microservice
+├── backend/                 # Laravel PHP application
+│   ├── app/
+│   │   ├── Models/Product.php
+│   │   ├── Services/ScrapingService.php
+│   │   └── Http/Controllers/API/ProductController.php
+│   ├── database/migrations/
+│   ├── routes/api.php
+│   └── Dockerfile
+├── frontend/                # Next.js React application
+│   ├── src/
+│   │   ├── app/products/page.tsx
+│   │   ├── components/ProductCard.tsx
+│   │   ├── services/api.ts
+│   │   └── types/product.ts
+│   └── Dockerfile
+├── proxy-service/           # Golang microservice
+│   ├── main.go
+│   ├── go.mod
+│   └── Dockerfile
 ├── docker-compose.yml
 └── README.md
 ```
 
-## Setup Instructions
+## 🚀 Quick Start with Docker
+
+The fastest way to get everything running:
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd proxy-scrape
+
+# Start all services
+docker-compose up -d
+
+# View logs (optional)
+docker-compose logs -f
+```
+
+**Access the application:**
+- Frontend: http://localhost:3000
+- Laravel API: http://localhost:8000/api
+- Golang Proxy Service: http://localhost:8081/api/v1
+- MySQL Database: localhost:3306
+
+## 🛠️ Manual Setup
 
 ### Prerequisites
 
-- PHP 8.1+
+- PHP 8.2+
 - Node.js 18+
 - Go 1.19+
 - MySQL 8.0+
 - Composer
-- Docker (optional)
+- NPM
 
-### Quick Start with Docker
-
-1. Clone the repository
-2. Run `docker-compose up -d`
-3. Visit `http://localhost:3000` for the frontend
-4. API available at `http://localhost:8000/api`
-
-### Manual Setup
-
-#### Backend (Laravel)
+### Backend (Laravel)
 
 ```bash
 cd backend
+
+# Install dependencies
 composer install
+
+# Environment setup
 cp .env.example .env
 php artisan key:generate
+
+# Update .env with your database configuration:
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=proxyscrape
+DB_USERNAME=your_username
+DB_PASSWORD=your_password
+
+# Run migrations
 php artisan migrate
+
+# Seed sample data (optional)
+php artisan db:seed --class=ProductSeeder
+
+# Start the server
 php artisan serve
 ```
 
-#### Frontend (Next.js)
+### Frontend (Next.js)
 
 ```bash
 cd frontend
+
+# Install dependencies
 npm install
+
+# Create environment file
+echo "NEXT_PUBLIC_API_URL=http://localhost:8000/api" > .env.local
+
+# Start development server
 npm run dev
 ```
 
-#### Proxy Service (Golang)
+### Proxy Service (Golang)
 
 ```bash
 cd proxy-service
-go mod init proxy-service
+
+# Install dependencies
+go mod tidy
+
+# Run the service
 go run main.go
 ```
 
-## API Endpoints
+## 📡 API Endpoints
 
-- `GET /api/products` - Retrieve all scraped products
-- `POST /api/scrape` - Trigger manual scraping
+### Laravel Backend (`http://localhost:8000/api`)
 
-## Features
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/products` | Retrieve all scraped products |
+| GET | `/products/{id}` | Get specific product |
+| POST | `/products` | Create new product |
+| PUT | `/products/{id}` | Update product |
+| DELETE | `/products/{id}` | Delete product |
+| POST | `/scrape` | Trigger manual scraping with URL |
 
-- Web scraping with user-agent rotation
-- Proxy management via Golang microservice
-- Responsive product grid layout
-- Auto-refresh every 30 seconds
-- RESTful API design
+### Golang Proxy Service (`http://localhost:8081/api/v1`)
 
-## Design Decisions
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/proxy/next` | Get next proxy (round-robin) |
+| GET | `/proxy/random` | Get random proxy |
+| GET | `/proxies` | Get all proxies |
+| POST | `/proxies` | Add new proxy |
+| PUT | `/proxy/{host}/{port}/toggle` | Toggle proxy status |
+| GET | `/health` | Health check |
 
-1. **Laravel**: Chosen for robust API development and excellent ecosystem
-2. **Next.js**: Provides SSR capabilities and excellent developer experience
-3. **Golang**: Lightweight and efficient for proxy management microservice
-4. **MySQL**: Reliable relational database for structured product data
+## ✨ Features
 
-## Development Notes
+### Web Scraping
+- **Guzzle HTTP client** for robust HTTP requests
+- **User-agent rotation** to mimic different browsers
+- **Proxy integration** via Golang microservice
+- **DOM parsing** for extracting product data
+- **Error handling** and logging
 
-The scraping service targets eCommerce sites with proper rate limiting and user-agent rotation to avoid detection. The Golang microservice provides proxy rotation capabilities for enhanced scraping reliability.
+### Frontend
+- **Responsive design** with Tailwind CSS
+- **Auto-refresh** every 30 seconds
+- **Product grid layout** with image support
+- **Real-time updates** from API
+- **TypeScript** for type safety
+
+### Proxy Management
+- **Round-robin** and **random** proxy selection
+- **Proxy health monitoring**
+- **REST API** for proxy management
+- **CORS support** for frontend integration
+
+## 🎯 Design Decisions
+
+### 1. Laravel Backend
+- **Why Laravel**: Robust ecosystem, excellent ORM (Eloquent), built-in API features
+- **Architecture**: Service-oriented approach with dedicated ScrapingService
+- **Database**: MySQL for ACID compliance and relational data
+
+### 2. Next.js Frontend
+- **Why Next.js**: SSR capabilities, excellent developer experience, TypeScript support
+- **Styling**: Tailwind CSS for rapid UI development
+- **State Management**: React hooks for simple state management
+
+### 3. Golang Microservice
+- **Why Go**: Lightweight, efficient for network operations, excellent concurrency
+- **Architecture**: RESTful microservice for separation of concerns
+- **Purpose**: Dedicated proxy management to scale independently
+
+### 4. Integration Strategy
+- **API-first approach**: Clean separation between frontend and backend
+- **Microservice communication**: HTTP REST APIs for loose coupling
+- **Error handling**: Graceful degradation when proxy service is unavailable
+
+## 🔧 Development Workflow
+
+### Testing the Scraping Functionality
+
+1. **Start all services** (Docker or manual setup)
+2. **Add sample proxies** via Golang service:
+   ```bash
+   curl -X POST http://localhost:8081/api/v1/proxies \
+   -H "Content-Type: application/json" \
+   -d '{"host": "proxy.example.com", "port": 8080}'
+   ```
+3. **Trigger scraping** via Laravel API:
+   ```bash
+   curl -X POST http://localhost:8000/api/scrape \
+   -H "Content-Type: application/json" \
+   -d '{"url": "https://example-ecommerce-site.com/product"}'
+   ```
+4. **View results** at http://localhost:3000/products
+
+### Sample Scraping URLs for Testing
+
+- Use sandbox/testing eCommerce sites
+- Local HTML files with product-like structure
+- Mock API endpoints returning HTML
+
+## 🐳 Docker Configuration
+
+The `docker-compose.yml` includes:
+- **MySQL 8.0** with persistent volume
+- **Laravel backend** with PHP 8.2-FPM and Nginx
+- **Next.js frontend** with production build
+- **Golang proxy service** with Alpine Linux
+- **Networking** between services
+
+## 🔒 Security Considerations
+
+- **Rate limiting** in scraping service
+- **User-agent rotation** to avoid detection
+- **Proxy rotation** for IP diversity
+- **Input validation** on all API endpoints
+- **CORS configuration** for frontend access
+
+## 📊 Performance Features
+
+- **Database indexing** on frequently queried fields
+- **Guzzle connection pooling** for HTTP efficiency
+- **React optimization** with proper component structure
+- **Golang concurrency** for proxy management
+
+## 🚨 Troubleshooting
+
+### Common Issues
+
+1. **Port conflicts**: Ensure ports 3000, 8000, 8081, 3306 are available
+2. **Database connection**: Check MySQL credentials in Laravel .env
+3. **API CORS**: Verify CORS settings if frontend can't reach API
+4. **Proxy service**: Check if Golang service is running on port 8081
+
+### Logs
+
+```bash
+# Docker logs
+docker-compose logs backend
+docker-compose logs frontend
+docker-compose logs proxy-service
+
+# Laravel logs
+tail -f backend/storage/logs/laravel.log
+```
+
+## 📈 Future Enhancements
+
+- **Queue system** for background scraping jobs
+- **Redis caching** for improved performance
+- **Proxy health checking** and automatic failover
+- **Web interface** for proxy management
+- **Rate limiting** per target domain
+- **Webhook notifications** for scraping completion
+
+---
+
+**Built for ProxyScrape Technical Assessment**  
+*Demonstrating full-stack development with Laravel, Next.js, and Golang microservices*
