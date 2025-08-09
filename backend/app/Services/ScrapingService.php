@@ -29,6 +29,25 @@ class ScrapingService
         ];
     }
 
+    private function getProxyFromService(): ?array
+    {
+        try {
+            $response = $this->client->get('http://localhost:8081/api/v1/proxy/random', [
+                'timeout' => 5,
+            ]);
+            
+            $data = json_decode($response->getBody()->getContents(), true);
+            
+            if ($data['success'] && isset($data['data'])) {
+                return $data['data'];
+            }
+        } catch (\Exception $e) {
+            Log::warning('Failed to get proxy from service: ' . $e->getMessage());
+        }
+        
+        return null;
+    }
+
     private function getRandomUserAgent(): string
     {
         $userAgent = $this->userAgents[$this->currentUserAgentIndex];
@@ -39,7 +58,7 @@ class ScrapingService
     public function scrapeProduct(string $url): ?array
     {
         try {
-            $response = $this->client->get($url, [
+            $options = [
                 'headers' => [
                     'User-Agent' => $this->getRandomUserAgent(),
                     'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -47,8 +66,24 @@ class ScrapingService
                     'Accept-Encoding' => 'gzip, deflate',
                     'Connection' => 'keep-alive',
                 ]
-            ]);
+            ];
 
+            // Try to get a proxy from the proxy service
+            $proxy = $this->getProxyFromService();
+            if ($proxy) {
+                $options['proxy'] = [
+                    'http' => sprintf('%s:%d', $proxy['host'], $proxy['port']),
+                    'https' => sprintf('%s:%d', $proxy['host'], $proxy['port']),
+                ];
+                
+                if (isset($proxy['username']) && isset($proxy['password'])) {
+                    $options['auth'] = [$proxy['username'], $proxy['password']];
+                }
+                
+                Log::info('Using proxy for scraping', ['proxy' => $proxy['host'] . ':' . $proxy['port']]);
+            }
+
+            $response = $this->client->get($url, $options);
             $html = $response->getBody()->getContents();
             return $this->parseProductData($html, $url);
 
