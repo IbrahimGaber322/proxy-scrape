@@ -249,6 +249,39 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "url": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "stars": {
+                        "type": "number",
+                        "format": "float",
+                        "nullable": true
+                    },
+                    "reviews": {
+                        "type": "array",
+                        "items": {
+                            "properties": {
+                                "author": {
+                                    "type": "string"
+                                },
+                                "rating": {
+                                    "type": "number",
+                                    "format": "float"
+                                },
+                                "text": {
+                                    "type": "string"
+                                }
+                            },
+                            "type": "object"
+                        },
+                        "nullable": true
+                    },
                     "created_at": {
                         "type": "string",
                         "format": "date-time"
