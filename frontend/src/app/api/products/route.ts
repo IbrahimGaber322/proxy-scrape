@@ -4,6 +4,8 @@ const BACKEND_API_URL = process.env.BACKEND_API_URL || 'http://localhost:8000/ap
 
 export async function GET() {
   try {
+    console.log('Fetching from backend:', `${BACKEND_API_URL}/products`);
+    
     const response = await fetch(`${BACKEND_API_URL}/products`, {
       headers: {
         'Content-Type': 'application/json',
@@ -12,19 +14,28 @@ export async function GET() {
       cache: 'no-store', // Ensure fresh data
     });
 
+    console.log('Backend response status:', response.status);
+
     if (!response.ok) {
+      const errorText = await response.text();
+      console.error('Backend error response:', errorText);
       return NextResponse.json(
-        { error: 'Failed to fetch products' },
+        { error: `Backend error: ${response.status} - ${errorText}` },
         { status: response.status }
       );
     }
 
     const data = await response.json();
+    console.log('Backend response data:', data);
     return NextResponse.json(data);
   } catch (error) {
     console.error('Error fetching products:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { 
+        error: 'Internal server error', 
+        details: error instanceof Error ? error.message : 'Unknown error',
+        backend_url: BACKEND_API_URL 
+      },
       { status: 500 }
     );
   }
