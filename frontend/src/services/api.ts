@@ -1,13 +1,11 @@
 import { Product, ApiResponse } from '@/types/product';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
-
 export class ApiService {
   private static async request<T>(
     endpoint: string,
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> {
-    const url = `${API_BASE_URL}${endpoint}`;
+    const url = `/api${endpoint}`;
     
     const response = await fetch(url, {
       headers: {
@@ -19,7 +17,8 @@ export class ApiService {
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
     }
 
     return response.json();
@@ -41,6 +40,20 @@ export class ApiService {
       body: JSON.stringify(productData),
     });
     return response.data;
+  }
+
+  static async updateProduct(id: number, productData: Partial<Product>): Promise<Product> {
+    const response = await this.request<Product>(`/products/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(productData),
+    });
+    return response.data;
+  }
+
+  static async deleteProduct(id: number): Promise<void> {
+    await this.request(`/products/${id}`, {
+      method: 'DELETE',
+    });
   }
 
   static async scrapeProduct(url: string): Promise<void> {

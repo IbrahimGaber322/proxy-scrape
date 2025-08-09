@@ -64,7 +64,7 @@ services:
       - /app/node_modules
       - /app/.next
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000/api
+      - BACKEND_API_URL=http://backend:8000/api
       - WATCHPACK_POLLING=true
       - NODE_ENV=development
     depends_on:
