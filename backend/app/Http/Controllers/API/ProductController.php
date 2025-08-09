@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Services\ScrapingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use OpenApi\Annotations as OA;
 
 class ProductController extends Controller
 {
@@ -19,6 +20,22 @@ class ProductController extends Controller
 
     /**
      * Display a listing of the resource.
+     *
+     * @OA\Get(
+     *   path="/api/products",
+     *   tags={"Products"},
+     *   summary="List products",
+     *   @OA\Response(
+     *     response=200,
+     *     description="OK",
+     *     @OA\JsonContent(
+     *       type="object",
+     *       @OA\Property(property="success", type="boolean"),
+     *       @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Product")),
+     *       @OA\Property(property="message", type="string")
+     *     )
+     *   )
+     * )
      */
     public function index(): JsonResponse
     {
@@ -33,6 +50,22 @@ class ProductController extends Controller
 
     /**
      * Store a newly created resource in storage.
+     *
+     * @OA\Post(
+     *   path="/api/products",
+     *   tags={"Products"},
+     *   summary="Create product",
+     *   @OA\RequestBody(
+     *     required=true,
+     *     @OA\JsonContent(
+     *       required={"title","price"},
+     *       @OA\Property(property="title", type="string"),
+     *       @OA\Property(property="price", type="number", format="float"),
+     *       @OA\Property(property="image_url", type="string", nullable=true)
+     *     )
+     *   ),
+     *   @OA\Response(response=201, description="Created")
+     * )
      */
     public function store(Request $request): JsonResponse
     {
@@ -53,6 +86,15 @@ class ProductController extends Controller
 
     /**
      * Display the specified resource.
+     *
+     * @OA\Get(
+     *   path="/api/products/{id}",
+     *   tags={"Products"},
+     *   summary="Get product",
+     *   @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+     *   @OA\Response(response=200, description="OK"),
+     *   @OA\Response(response=404, description="Not found")
+     * )
      */
     public function show(string $id): JsonResponse
     {
@@ -74,6 +116,22 @@ class ProductController extends Controller
 
     /**
      * Update the specified resource in storage.
+     *
+     * @OA\Put(
+     *   path="/api/products/{id}",
+     *   tags={"Products"},
+     *   summary="Update product",
+     *   @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+     *   @OA\RequestBody(
+     *     @OA\JsonContent(
+     *       @OA\Property(property="title", type="string"),
+     *       @OA\Property(property="price", type="number", format="float"),
+     *       @OA\Property(property="image_url", type="string", nullable=true)
+     *     )
+     *   ),
+     *   @OA\Response(response=200, description="OK"),
+     *   @OA\Response(response=404, description="Not found")
+     * )
      */
     public function update(Request $request, string $id): JsonResponse
     {
@@ -103,6 +161,15 @@ class ProductController extends Controller
 
     /**
      * Remove the specified resource from storage.
+     *
+     * @OA\Delete(
+     *   path="/api/products/{id}",
+     *   tags={"Products"},
+     *   summary="Delete product",
+     *   @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+     *   @OA\Response(response=200, description="OK"),
+     *   @OA\Response(response=404, description="Not found")
+     * )
      */
     public function destroy(string $id): JsonResponse
     {
@@ -125,6 +192,18 @@ class ProductController extends Controller
 
     /**
      * Scrape product from URL
+     *
+     * @OA\Post(
+     *   path="/api/scrape",
+     *   tags={"Products"},
+     *   summary="Scrape a product by URL",
+     *   @OA\RequestBody(
+     *     required=true,
+     *     @OA\JsonContent(required={"url"}, @OA\Property(property="url", type="string", format="uri"))
+     *   ),
+     *   @OA\Response(response=200, description="OK"),
+     *   @OA\Response(response=422, description="Failed to scrape")
+     * )
      */
     public function scrape(Request $request): JsonResponse
     {
