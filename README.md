@@ -21,36 +21,48 @@ proxy-scrape/
 │   │   └── Http/Controllers/API/ProductController.php
 │   ├── database/migrations/
 │   ├── routes/api.php
-│   └── Dockerfile
+│   ├── Dockerfile
+│   └── nginx.conf
 ├── frontend/                # Next.js React application
 │   ├── src/
 │   │   ├── app/products/page.tsx
 │   │   ├── components/ProductCard.tsx
 │   │   ├── services/api.ts
 │   │   └── types/product.ts
-│   └── Dockerfile
+│   ├── Dockerfile           # Production (optimized)
+│   ├── Dockerfile.dev       # Development (hot reload)
+│   └── next.config.ts
 ├── proxy-service/           # Golang microservice
 │   ├── main.go
 │   ├── go.mod
 │   └── Dockerfile
-├── docker-compose.yml
+├── docker-compose.yml       # Production environment
+├── docker-compose.dev.yml   # Development environment
 └── README.md
 ```
 
 ## 🚀 Quick Start with Docker
 
-The fastest way to get everything running:
-
+### Development (with Hot Reload)
 ```bash
 # Clone the repository
 git clone <repository-url>
 cd proxy-scrape
 
-# Start all services
-docker-compose up -d
+# Start development environment with hot reload
+docker-compose -f docker-compose.dev.yml up --build
 
 # View logs (optional)
-docker-compose logs -f
+docker-compose -f docker-compose.dev.yml logs -f
+```
+
+### Production (Optimized)
+```bash
+# Start production environment
+docker-compose up --build -d
+
+# With custom environment variables
+DB_PASSWORD=secure_password docker-compose up -d
 ```
 
 **Access the application:**
@@ -222,12 +234,34 @@ go run main.go
 
 ## 🐳 Docker Configuration
 
-The `docker-compose.yml` includes:
-- **MySQL 8.0** with persistent volume
-- **Laravel backend** with PHP 8.2-FPM and Nginx
-- **Next.js frontend** with production build
-- **Golang proxy service** with Alpine Linux
-- **Networking** between services
+We provide separate configurations for different environments:
+
+### Development (`docker-compose.dev.yml`)
+- **Hot reload** enabled for frontend
+- **Volume mounting** for live code sync
+- **Development dependencies** included
+- **Debug mode** enabled
+- **File watching** with polling
+- **Separate containers** with `_dev` suffix
+
+### Production (`docker-compose.yml`)
+- **Multi-stage builds** for optimized images
+- **Standalone Next.js** output (~150MB vs ~500MB)
+- **Security hardening** (non-root users)
+- **Restart policies** for reliability
+- **Environment variables** support
+- **Production optimizations**
+
+### Docker Files Structure
+```
+frontend/
+├── Dockerfile          # Production (multi-stage, optimized)
+├── Dockerfile.dev      # Development (hot reload)
+└── next.config.ts      # Standalone output enabled
+
+docker-compose.yml      # Production environment
+docker-compose.dev.yml  # Development environment
+```
 
 ## 🔒 Security Considerations
 
@@ -256,13 +290,32 @@ The `docker-compose.yml` includes:
 ### Logs
 
 ```bash
-# Docker logs
+# Development logs
+docker-compose -f docker-compose.dev.yml logs backend
+docker-compose -f docker-compose.dev.yml logs frontend
+docker-compose -f docker-compose.dev.yml logs proxy-service
+
+# Production logs
 docker-compose logs backend
 docker-compose logs frontend
 docker-compose logs proxy-service
 
 # Laravel logs
 tail -f backend/storage/logs/laravel.log
+```
+
+### Environment-Specific Commands
+
+```bash
+# Development
+docker-compose -f docker-compose.dev.yml up --build          # Start dev environment
+docker-compose -f docker-compose.dev.yml down               # Stop dev environment
+docker-compose -f docker-compose.dev.yml restart frontend   # Restart frontend only
+
+# Production
+docker-compose up --build -d                                # Start prod environment
+docker-compose down                                          # Stop prod environment
+docker-compose restart frontend                             # Restart frontend only
 ```
 
 ## 📈 Future Enhancements
