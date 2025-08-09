@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  experimental: {
+    turbo: false, // Disable Turbopack to avoid font loading issues
+  },
+  images: {
+    domains: ['images.unsplash.com'], // Allow external images
+  },
 };
 
 export default nextConfig;
