@@ -24,7 +24,12 @@ class ProductController extends Controller
      * @OA\Get(
      *   path="/api/products",
      *   tags={"Products"},
-     *   summary="List products",
+     *   summary="List products with pagination and sorting",
+     *   @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=1)),
+     *   @OA\Parameter(name="per_page", in="query", @OA\Schema(type="integer", minimum=1, maximum=100)),
+     *   @OA\Parameter(name="sort_by", in="query", @OA\Schema(type="string", enum={"title", "price", "stars", "created_at"})),
+     *   @OA\Parameter(name="sort_order", in="query", @OA\Schema(type="string", enum={"asc", "desc"})),
+     *   @OA\Parameter(name="search", in="query", @OA\Schema(type="string")),
      *   @OA\Response(
      *     response=200,
      *     description="OK",
@@ -32,19 +37,64 @@ class ProductController extends Controller
      *       type="object",
      *       @OA\Property(property="success", type="boolean"),
      *       @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Product")),
-     *       @OA\Property(property="message", type="string")
+     *       @OA\Property(property="message", type="string"),
+     *       @OA\Property(property="pagination", type="object",
+     *         @OA\Property(property="current_page", type="integer"),
+     *         @OA\Property(property="total", type="integer"),
+     *         @OA\Property(property="per_page", type="integer"),
+     *         @OA\Property(property="last_page", type="integer")
+     *       )
      *     )
      *   )
      * )
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $products = Product::orderBy('created_at', 'desc')->get();
+        $request->validate([
+            'page' => 'integer|min:1',
+            'per_page' => 'integer|min:1|max:100',
+            'sort_by' => 'in:title,price,stars,created_at',
+            'sort_order' => 'in:asc,desc',
+            'search' => 'string|max:255'
+        ]);
+
+        $perPage = min((int) $request->get('per_page', 20), 100);
+        $sortBy = $request->get('sort_by', 'created_at');
+        $sortOrder = $request->get('sort_order', 'desc');
+        $search = $request->get('search');
+
+        $query = Product::query();
+
+        // Search functionality
+        if ($search) {
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                  ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        // Apply sorting
+        $query->orderBy($sortBy, $sortOrder);
+
+        // Add secondary sort by ID for consistent pagination
+        if ($sortBy !== 'id') {
+            $query->orderBy('id', 'desc');
+        }
+
+        $products = $query->paginate($perPage);
         
         return response()->json([
             'success' => true,
-            'data' => $products,
-            'message' => 'Products retrieved successfully'
+            'data' => $products->items(),
+            'message' => 'Products retrieved successfully',
+            'pagination' => [
+                'current_page' => $products->currentPage(),
+                'total' => $products->total(),
+                'per_page' => $products->perPage(),
+                'last_page' => $products->lastPage(),
+                'from' => $products->firstItem(),
+                'to' => $products->lastItem()
+            ]
         ]);
     }
 

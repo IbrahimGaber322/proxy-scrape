@@ -1,21 +1,55 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import ProductCard from "@/components/ProductCard";
-import { Product } from "@/types/product";
+import ProductFilters from "@/components/ProductFilters";
+import Pagination from "@/components/Pagination";
+import { Product, ApiResponse, PaginationParams, PaginationInfo } from "@/types/product";
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  const [pagination, setPagination] = useState<PaginationInfo | null>(null);
+  const [params, setParams] = useState<PaginationParams>({
+    page: 1,
+    per_page: 20,
+    sort_by: 'created_at',
+    sort_order: 'desc'
+  });
 
-  const fetchProducts = async () => {
+  const buildQueryString = (params: PaginationParams) => {
+    const searchParams = new URLSearchParams();
+    
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        searchParams.append(key, value.toString());
+      }
+    });
+    
+    return searchParams.toString();
+  };
+
+  const fetchProducts = useCallback(async (fetchParams = params) => {
     try {
       setError(null);
-      const response = await fetch("http://localhost:3000/api/products");
-      const fetchedProducts = await response.json();
-      setProducts(fetchedProducts.data);
+      if (fetchParams !== params) {
+        setLoading(true);
+      }
+      
+      const queryString = buildQueryString(fetchParams);
+      const response = await fetch(`http://localhost:3000/api/products?${queryString}`);
+      
+      if (!response.ok) {
+        throw new Error('Failed to fetch products');
+      }
+      
+      const result: ApiResponse<Product[]> = await response.json();
+      
+      setProducts(result.data);
+      setPagination(result.pagination || null);
       setLastUpdated(new Date());
     } catch (err) {
       setError("Failed to fetch products. Please try again later.");
@@ -23,16 +57,28 @@ export default function ProductsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [params]);
 
   useEffect(() => {
     fetchProducts();
+  }, [fetchProducts]);
 
-    // Set up auto-refresh every 30 seconds
-    const interval = setInterval(fetchProducts, 30000);
+  // Auto-refresh every 30 seconds (but don't change page/filters)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchProducts();
+    }, 30000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchProducts]);
+
+  const handleParamsChange = (newParams: PaginationParams) => {
+    setParams(newParams);
+  };
+
+  const handlePageChange = (page: number) => {
+    setParams(prev => ({ ...prev, page }));
+  };
 
   const handleRefresh = () => {
     setLoading(true);
@@ -57,22 +103,41 @@ export default function ProductsPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900">Products</h1>
-              <p className="text-gray-600 mt-1">
+              <div className="flex items-center space-x-4 mb-2">
+                <h1 className="text-3xl font-bold text-gray-900">Products</h1>
+                <Link
+                  href="/scrape"
+                  className="inline-flex items-center px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors"
+                >
+                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                  </svg>
+                  Scrape New Products
+                </Link>
+              </div>
+              <p className="text-gray-600">
                 Scraped products from various eCommerce sites
               </p>
             </div>
 
             <div className="flex items-center space-x-4">
-              <div className="text-sm text-gray-500">
-                Last updated: {lastUpdated.toLocaleTimeString()}
+              <div className="flex items-center space-x-2 text-sm text-gray-500">
+                <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                <span>Auto-refresh: {lastUpdated.toLocaleTimeString()}</span>
               </div>
               <button
                 onClick={handleRefresh}
                 disabled={loading}
                 className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
               >
-                {loading ? "Refreshing..." : "Refresh"}
+                {loading ? (
+                  <div className="flex items-center">
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                    Refreshing...
+                  </div>
+                ) : (
+                  "Refresh"
+                )}
               </button>
             </div>
           </div>
@@ -102,6 +167,13 @@ export default function ProductsPage() {
           </div>
         )}
 
+        {/* Filters */}
+        <ProductFilters
+          params={params}
+          onParamsChange={handleParamsChange}
+          totalResults={pagination?.total}
+        />
+
         {products?.length === 0 && !loading ? (
           <div className="text-center py-16">
             <svg
@@ -118,31 +190,43 @@ export default function ProductsPage() {
               />
             </svg>
             <h3 className="text-xl font-semibold text-gray-600 mb-2">
-              No products found
+              {params.search ? 'No products match your search' : 'No products found'}
             </h3>
-            <p className="text-gray-500">
-              Products will appear here once they are scraped from eCommerce
-              sites.
+            <p className="text-gray-500 mb-4">
+              {params.search 
+                ? 'Try adjusting your search terms or filters'
+                : 'Products will appear here once they are scraped from eCommerce sites.'
+              }
             </p>
+            <Link
+              href="/scrape"
+              className="inline-flex items-center px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors"
+            >
+              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              </svg>
+              Scrape Your First Products
+            </Link>
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between mb-6">
-              <p className="text-gray-600">
-                Showing {products.length} product
-                {products.length !== 1 ? "s" : ""}
-              </p>
-
-              <div className="flex items-center space-x-2 text-sm text-gray-500">
-                <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                <span>Auto-refresh every 30 seconds</span>
+            {/* Products Grid */}
+            <div className="bg-white rounded-lg shadow-sm border border-gray-200">
+              <div className="p-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                  {products?.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {products?.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
+              {/* Pagination */}
+              {pagination && (
+                <Pagination
+                  pagination={pagination}
+                  onPageChange={handlePageChange}
+                />
+              )}
             </div>
           </>
         )}
