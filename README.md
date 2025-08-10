@@ -8,7 +8,6 @@ A full-stack web scraping service built with Laravel (PHP), Next.js (React), and
 - **Frontend**: Next.js 15 React application with TypeScript and Tailwind CSS
 - **Microservice**: Golang proxy management service for rotating proxies
 - **Database**: MySQL 8.0 for persistent product storage
-- **Containerization**: Docker support for easy deployment
 
 ## 📁 Project Structure
 
@@ -20,58 +19,21 @@ proxy-scrape/
 │   │   ├── Services/ScrapingService.php
 │   │   └── Http/Controllers/API/ProductController.php
 │   ├── database/migrations/
-│   ├── routes/api.php
-│   ├── Dockerfile
-│   └── nginx.conf
+│   └── routes/api.php
 ├── frontend/                # Next.js React application
 │   ├── src/
 │   │   ├── app/products/page.tsx
 │   │   ├── components/ProductCard.tsx
 │   │   ├── services/api.ts
 │   │   └── types/product.ts
-│   ├── Dockerfile           # Production (optimized)
-│   ├── Dockerfile.dev       # Development (hot reload)
 │   └── next.config.ts
 ├── proxy-service/           # Golang microservice
 │   ├── main.go
-│   ├── go.mod
-│   └── Dockerfile
-├── docker-compose.yml       # Production environment
-├── docker-compose.dev.yml   # Development environment
+│   └── go.mod
 └── README.md
 ```
 
-## 🚀 Quick Start with Docker
-
-### Development (with Hot Reload)
-```bash
-# Clone the repository
-git clone <repository-url>
-cd proxy-scrape
-
-# Start development environment with hot reload
-docker-compose -f docker-compose.dev.yml up --build
-
-# View logs (optional)
-docker-compose -f docker-compose.dev.yml logs -f
-```
-
-### Production (Optimized)
-```bash
-# Start production environment
-docker-compose up --build -d
-
-# With custom environment variables
-DB_PASSWORD=secure_password docker-compose up -d
-```
-
-**Access the application:**
-- Frontend: http://localhost:3000
-- Laravel API: http://localhost:8000/api
-- Golang Proxy Service: http://localhost:8081/api/v1
-- MySQL Database: localhost:3306
-
-## 🛠️ Manual Setup
+## 🚀 Quick Start
 
 ### Prerequisites
 
@@ -82,7 +44,18 @@ DB_PASSWORD=secure_password docker-compose up -d
 - Composer
 - NPM
 
-### Backend (Laravel)
+### 1. Database Setup
+
+First, create a MySQL database:
+
+```sql
+CREATE DATABASE proxyscrape;
+CREATE USER 'proxyscrape_user'@'localhost' IDENTIFIED BY 'your_password';
+GRANT ALL PRIVILEGES ON proxyscrape.* TO 'proxyscrape_user'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+### 2. Backend (Laravel) Setup
 
 ```bash
 cd backend
@@ -99,7 +72,7 @@ DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_DATABASE=proxyscrape
-DB_USERNAME=your_username
+DB_USERNAME=proxyscrape_user
 DB_PASSWORD=your_password
 
 # Run migrations
@@ -112,7 +85,9 @@ php artisan db:seed --class=ProductSeeder
 php artisan serve
 ```
 
-### Frontend (Next.js)
+The Laravel API will be available at: http://localhost:8000/api
+
+### 3. Frontend (Next.js) Setup
 
 ```bash
 cd frontend
@@ -127,7 +102,9 @@ echo "NEXT_PUBLIC_API_URL=http://localhost:8000/api" > .env.local
 npm run dev
 ```
 
-### Proxy Service (Golang)
+The frontend will be available at: http://localhost:3000
+
+### 4. Proxy Service (Golang) Setup
 
 ```bash
 cd proxy-service
@@ -138,6 +115,8 @@ go mod tidy
 # Run the service
 go run main.go
 ```
+
+The proxy service will be available at: http://localhost:8081/api/v1
 
 ## 📡 API Endpoints
 
@@ -211,19 +190,32 @@ go run main.go
 
 ### Testing the Scraping Functionality
 
-1. **Start all services** (Docker or manual setup)
+1. **Start all services** in separate terminals:
+   ```bash
+   # Terminal 1 - Backend
+   cd backend && php artisan serve
+   
+   # Terminal 2 - Frontend
+   cd frontend && npm run dev
+   
+   # Terminal 3 - Proxy Service
+   cd proxy-service && go run main.go
+   ```
+
 2. **Add sample proxies** via Golang service:
    ```bash
    curl -X POST http://localhost:8081/api/v1/proxies \
    -H "Content-Type: application/json" \
    -d '{"host": "proxy.example.com", "port": 8080}'
    ```
+
 3. **Trigger scraping** via Laravel API:
    ```bash
    curl -X POST http://localhost:8000/api/scrape \
    -H "Content-Type: application/json" \
    -d '{"url": "https://example-ecommerce-site.com/product"}'
    ```
+
 4. **View results** at http://localhost:3000/products
 
 ### Sample Scraping URLs for Testing
@@ -231,37 +223,6 @@ go run main.go
 - Use sandbox/testing eCommerce sites
 - Local HTML files with product-like structure
 - Mock API endpoints returning HTML
-
-## 🐳 Docker Configuration
-
-We provide separate configurations for different environments:
-
-### Development (`docker-compose.dev.yml`)
-- **Hot reload** enabled for frontend
-- **Volume mounting** for live code sync
-- **Development dependencies** included
-- **Debug mode** enabled
-- **File watching** with polling
-- **Separate containers** with `_dev` suffix
-
-### Production (`docker-compose.yml`)
-- **Multi-stage builds** for optimized images
-- **Standalone Next.js** output (~150MB vs ~500MB)
-- **Security hardening** (non-root users)
-- **Restart policies** for reliability
-- **Environment variables** support
-- **Production optimizations**
-
-### Docker Files Structure
-```
-frontend/
-├── Dockerfile          # Production (multi-stage, optimized)
-├── Dockerfile.dev      # Development (hot reload)
-└── next.config.ts      # Standalone output enabled
-
-docker-compose.yml      # Production environment
-docker-compose.dev.yml  # Development environment
-```
 
 ## 🔒 Security Considerations
 
@@ -290,32 +251,37 @@ docker-compose.dev.yml  # Development environment
 ### Logs
 
 ```bash
-# Development logs
-docker-compose -f docker-compose.dev.yml logs backend
-docker-compose -f docker-compose.dev.yml logs frontend
-docker-compose -f docker-compose.dev.yml logs proxy-service
-
-# Production logs
-docker-compose logs backend
-docker-compose logs frontend
-docker-compose logs proxy-service
-
 # Laravel logs
 tail -f backend/storage/logs/laravel.log
+
+# Next.js logs (in terminal where npm run dev is running)
+# Check the terminal output for any errors
+
+# Golang logs (in terminal where go run main.go is running)
+# Check the terminal output for any errors
 ```
 
 ### Environment-Specific Commands
 
 ```bash
-# Development
-docker-compose -f docker-compose.dev.yml up --build          # Start dev environment
-docker-compose -f docker-compose.dev.yml down               # Stop dev environment
-docker-compose -f docker-compose.dev.yml restart frontend   # Restart frontend only
+# Backend
+cd backend
+php artisan serve                    # Start Laravel server
+php artisan migrate                  # Run migrations
+php artisan db:seed                  # Seed database
+php artisan config:cache             # Cache configuration
 
-# Production
-docker-compose up --build -d                                # Start prod environment
-docker-compose down                                          # Stop prod environment
-docker-compose restart frontend                             # Restart frontend only
+# Frontend
+cd frontend
+npm run dev                          # Start development server
+npm run build                        # Build for production
+npm run start                        # Start production server
+
+# Proxy Service
+cd proxy-service
+go run main.go                       # Run development server
+go build -o proxy-service main.go    # Build binary
+./proxy-service                      # Run binary
 ```
 
 ## 📈 Future Enhancements
