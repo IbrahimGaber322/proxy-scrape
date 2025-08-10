@@ -15,11 +15,12 @@ export async function POST(request: NextRequest) {
     
     const response = await fetch(`${BACKEND_API_URL}/scrape`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({ url: body.url }),
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        url: body.url,
+        deep: body.deep ?? true,
+        maxPages: body.maxPages,
+      }),
     });
 
     if (!response.ok) {

@@ -76,10 +76,10 @@ export class ApiService {
     });
   }
 
-  static async scrapeProduct(url: string): Promise<void> {
+  static async scrapeProduct(url: string, deep: boolean = true, maxPages?: number): Promise<void> {
     await this.request('/scrape', {
       method: 'POST',
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, deep, maxPages }),
     });
   }
 }

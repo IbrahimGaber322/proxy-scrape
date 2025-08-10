@@ -208,21 +208,34 @@ class ProductController extends Controller
     public function scrape(Request $request): JsonResponse
     {
         $request->validate([
-            'url' => 'required|url'
+            'url' => 'required|url',
+            'deep' => 'nullable|boolean',
+            'maxPages' => 'nullable|integer|min:1|max:2000',
         ]);
 
-        $success = $this->scrapingService->scrapeAndStore($request->url);
+        $deep = filter_var($request->input('deep', true), FILTER_VALIDATE_BOOLEAN);
+        $maxPages = (int) $request->input('maxPages', 500);
 
+        if ($deep) {
+            $count = $this->scrapingService->crawlAndStore($request->url, $maxPages);
+            return response()->json([
+                'success' => true,
+                'message' => 'Deep crawl finished',
+                'inserted' => $count,
+            ]);
+        }
+
+        $success = $this->scrapingService->scrapeAndStore($request->url);
         if ($success) {
             return response()->json([
                 'success' => true,
-                'message' => 'Product scraped and stored successfully'
+                'message' => 'Scraped successfully',
             ]);
         }
 
         return response()->json([
             'success' => false,
-            'message' => 'Failed to scrape product'
+            'message' => 'Failed to scrape',
         ], 422);
     }
 }
