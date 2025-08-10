@@ -1,9 +1,8 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import ProductCard from '@/components/ProductCard';
-import { ApiService } from '@/services/api';
-import { Product } from '@/types/product';
+import { useState, useEffect } from "react";
+import ProductCard from "@/components/ProductCard";
+import { Product } from "@/types/product";
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -14,12 +13,13 @@ export default function ProductsPage() {
   const fetchProducts = async () => {
     try {
       setError(null);
-      const fetchedProducts = await ApiService.getProducts();
-      setProducts(fetchedProducts);
+      const response = await fetch("http://localhost:3000/api/products");
+      const fetchedProducts = await response.json();
+      setProducts(fetchedProducts.data);
       setLastUpdated(new Date());
     } catch (err) {
-      setError('Failed to fetch products. Please try again later.');
-      console.error('Error fetching products:', err);
+      setError("Failed to fetch products. Please try again later.");
+      console.error("Error fetching products:", err);
     } finally {
       setLoading(false);
     }
@@ -27,10 +27,10 @@ export default function ProductsPage() {
 
   useEffect(() => {
     fetchProducts();
-    
+
     // Set up auto-refresh every 30 seconds
     const interval = setInterval(fetchProducts, 30000);
-    
+
     return () => clearInterval(interval);
   }, []);
 
@@ -62,7 +62,7 @@ export default function ProductsPage() {
                 Scraped products from various eCommerce sites
               </p>
             </div>
-            
+
             <div className="flex items-center space-x-4">
               <div className="text-sm text-gray-500">
                 Last updated: {lastUpdated.toLocaleTimeString()}
@@ -72,7 +72,7 @@ export default function ProductsPage() {
                 disabled={loading}
                 className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
               >
-                {loading ? 'Refreshing...' : 'Refresh'}
+                {loading ? "Refreshing..." : "Refresh"}
               </button>
             </div>
           </div>
@@ -102,7 +102,7 @@ export default function ProductsPage() {
           </div>
         )}
 
-        {products.length === 0 && !loading ? (
+        {products?.length === 0 && !loading ? (
           <div className="text-center py-16">
             <svg
               className="w-16 h-16 text-gray-400 mx-auto mb-4"
@@ -121,16 +121,18 @@ export default function ProductsPage() {
               No products found
             </h3>
             <p className="text-gray-500">
-              Products will appear here once they are scraped from eCommerce sites.
+              Products will appear here once they are scraped from eCommerce
+              sites.
             </p>
           </div>
         ) : (
           <>
             <div className="flex items-center justify-between mb-6">
               <p className="text-gray-600">
-                Showing {products.length} product{products.length !== 1 ? 's' : ''}
+                Showing {products.length} product
+                {products.length !== 1 ? "s" : ""}
               </p>
-              
+
               <div className="flex items-center space-x-2 text-sm text-gray-500">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
                 <span>Auto-refresh every 30 seconds</span>
@@ -138,7 +140,7 @@ export default function ProductsPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {products.map((product) => (
+              {products?.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>

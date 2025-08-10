@@ -1,6 +1,5 @@
 "use client";
 
-import { ApiService } from "@/services/api";
 import { useState } from "react";
 
 export default function ScrapePage() {
@@ -16,17 +15,20 @@ export default function ScrapePage() {
     setError(null);
 
     try {
-      //   const response = await fetch("/api/scrape", {
-      //     method: "POST",
-      //     headers: {
-      //       "Content-Type": "application/json",
-      //     },
-      //     body: JSON.stringify({ url }),
-      //   });
-
-      const response = await ApiService.scrapeProduct(url);
+      const response = await fetch("http://localhost:3000/api/scrape", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ url }),
+      });
+      const data = await response.json();
+      console.log(data);
+      setResult(data);
     } catch (err) {
-      setError("An unexpected error occurred.");
+      setError(
+        err instanceof Error ? err.message : "An unexpected error occurred."
+      );
     } finally {
       setLoading(false);
     }
