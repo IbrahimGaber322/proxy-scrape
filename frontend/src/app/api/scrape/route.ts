@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const BACKEND_API_URL = process.env.BACKEND_API_URL || 'http://backend:8000/api';
+const BACKEND_API_URL = process.env.BACKEND_API_URL || 'http://localhost:8000/api';
 
 export async function POST(request: NextRequest) {
   try {
