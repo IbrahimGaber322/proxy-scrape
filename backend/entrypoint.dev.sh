@@ -43,8 +43,4 @@ php-fpm -D || {
 echo "[dev-entrypoint] Starting nginx..."
 exec nginx -g 'daemon off;'
 
-# Start php-fpm and nginx
-php-fpm -D
-nginx -g 'daemon off;'
-
 

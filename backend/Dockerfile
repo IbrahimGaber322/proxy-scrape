@@ -23,11 +23,14 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 # Set working directory
 WORKDIR /var/www/html
 
-# Copy existing application directory contents
-COPY . /var/www/html
+# Copy composer files first for better caching
+COPY composer.json composer.lock /var/www/html/
 
 # Install dependencies (without running post-install scripts first)
 RUN composer install --optimize-autoloader --no-dev --no-scripts
+
+# Copy existing application directory contents
+COPY . /var/www/html
 
 # Remove problematic service providers from config for production
 RUN sed -i '/Laravel\\Pail\\PailServiceProvider/d' config/app.php || true
@@ -47,7 +50,16 @@ RUN chown -R www-data:www-data /var/www/html \
     && chmod -R 755 /var/www/html/storage \
     && chmod -R 755 /var/www/html/bootstrap/cache
 
+# Create a startup script
+RUN echo '#!/bin/sh' > /start.sh && \
+    echo 'php artisan config:cache || true' >> /start.sh && \
+    echo 'php artisan route:cache || true' >> /start.sh && \
+    echo 'php artisan view:cache || true' >> /start.sh && \
+    echo 'php-fpm -D' >> /start.sh && \
+    echo 'nginx -g "daemon off;"' >> /start.sh && \
+    chmod +x /start.sh
+
 # Expose port 8000 and start php-fpm server
 EXPOSE 8000
 
-CMD ["sh", "-c", "php-fpm -D && nginx -g 'daemon off;'"]
+CMD ["/start.sh"]
