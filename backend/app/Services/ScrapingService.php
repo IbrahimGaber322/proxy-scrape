@@ -3,169 +3,201 @@
 namespace App\Services;
 
 use App\Models\Product;
-use App\Services\Scraper\Crawler;
 use App\Services\Scraper\HttpFetcher;
 use App\Services\Scraper\HtmlUtils;
-use App\Services\Scraper\ProductParsers;
+use App\Services\Scraper\WebsiteProfile;
+use App\Services\Scraper\GenericProfile;
+use App\Services\Scraper\WebScraperProfile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class ScrapingService
 {
     private HttpFetcher $http;
+    private array $profiles = [];
+    private WebsiteProfile $defaultProfile;
 
     public function __construct()
     {
         $this->http = new HttpFetcher();
+        $this->defaultProfile = new GenericProfile();
+        
+        // Register known profiles
+        $this->registerProfile(new WebScraperProfile());
     }
 
-    /** Scrape URL: returns list or single-row array */
+    public function registerProfile(WebsiteProfile $profile): void
+    {
+        $this->profiles[] = $profile;
+    }
+
+    private function getProfile(string $url): WebsiteProfile
+    {
+        $host = strtolower(parse_url($url, PHP_URL_HOST) ?? '');
+        
+        foreach ($this->profiles as $profile) {
+            if (str_contains($host, strtolower($profile->getDomain()))) {
+                return $profile;
+            }
+        }
+        
+        return $this->defaultProfile;
+    }
+
     public function scrapeProduct(string $url): ?array
     {
         $html = $this->http->getHtml($url);
-        if ($html === null)
+        if (!$html) {
             return null;
-
-        // 1) DOM list (precise + generic)
-        $list = ProductParsers::parseProductList($html, $url);
-        if (!empty($list))
-            return $list;
-
-        // 2) Structured data (only if not an obvious list)
-        //    Cheap heuristic: look for many product cards
-        $isList = $this->looksListy($html);
-        if (!$isList) {
-            if ($ld = ProductParsers::parseJsonLdOrMicrodata($html, $url))
-                return $ld;
         }
 
-        // 3) Single product
-        $one = ProductParsers::parseSingleProduct($html, $url);
-        return $one ? $one : null;
+        $profile = $this->getProfile($url);
+        $products = $profile->extractProducts($html, $url);
+        
+        // Try JSON-LD if no products found
+        if (empty($products)) {
+            $products = $this->parseJsonLd($html, $url);
+        }
+        
+        return !empty($products) ? $products : null;
     }
 
-    /** Scrape + persist */
     public function scrapeAndStore(string $url): bool
     {
-        $data = $this->scrapeProduct($url);
-        if (!$data)
+        $products = $this->scrapeProduct($url);
+        if (!$products) {
             return false;
-
-        $isList = is_array($data) && isset($data[0]) && is_array($data[0]);
+        }
 
         try {
-            if ($isList) {
-                $rows = array_map(function ($r) use ($url) {
-                    $r['url'] = $r['url'] ?? $url;
-                    return $this->dbSanitize($r);
-                }, $data);
-                DB::transaction(function () use ($rows) {
-                    foreach (array_chunk($rows, 100) as $chunk) {
-                        Product::upsert($chunk, ['url'], ['title', 'price', 'image_url', 'description', 'stars']);
-                    }
-                });
-            } else {
-                $row = $this->dbSanitize($data);
-                $row['url'] = $row['url'] ?? $url;
-                Product::updateOrCreate(['url' => $row['url']], $row);
-            }
+            $profile = $this->getProfile($url);
+            $rows = array_map(fn($p) => $profile->sanitize($p), $products);
+            
+            DB::transaction(function () use ($rows) {
+                foreach (array_chunk($rows, 100) as $chunk) {
+                    Product::upsert($chunk, ['url'], ['title', 'price', 'image_url', 'description', 'stars', 'reviews']);
+                }
+            });
+            
             return true;
         } catch (\Throwable $e) {
-            Log::error('DB upsert failed: ' . $e->getMessage(), ['url' => $url]);
+            Log::error('Store failed: ' . $e->getMessage(), ['url' => $url]);
             return false;
         }
     }
 
-    /**
-     * BFS crawl and store.
-     */
-    public function crawlAndStore(string $startUrl, int $maxPages = 500, ?string $scopePrefix = null): int
+    public function crawlAndStore(string $startUrl, int $maxPages = 500): int
     {
-        $startHtml = $this->http->getHtml($startUrl);
-        if ($startHtml === null)
+        $html = $this->http->getHtml($startUrl);
+        if (!$html) {
             return 0;
+        }
 
-        $scopePrefix = $scopePrefix ?: Crawler::defaultScopePrefix($startUrl);
-
-        $q = new \SplQueue();
+        $queue = new \SplQueue();
         $visited = [];
-        $start = HtmlUtils::normalizeUrl($startUrl);
-        $q->enqueue($start);
-        $visited[$start] = true;
+        $queue->enqueue($startUrl);
+        $visited[$startUrl] = true;
+        
+        $totalInserted = 0;
+        $pagesProcessed = 0;
 
-        $inserted = 0;
-        $pages = 0;
-
-        while (!$q->isEmpty() && $pages < $maxPages) {
-            $url = $q->dequeue();
-            $html = $url === $start ? $startHtml : $this->http->getHtml($url);
-            if ($html === null)
+        while (!$queue->isEmpty() && $pagesProcessed < $maxPages) {
+            $url = $queue->dequeue();
+            $html = $url === $startUrl ? $html : $this->http->getHtml($url);
+            
+            if (!$html) {
                 continue;
-            $pages++;
-
-            try {
-                $list = ProductParsers::parseProductList($html, $url);
-                if (!empty($list)) {
-                    $rows = array_map(fn($r) => $this->dbSanitize(['url' => $r['url'] ?? $url] + $r), $list);
+            }
+            
+            $pagesProcessed++;
+            $profile = $this->getProfile($url);
+            
+            // Extract products
+            $products = $profile->extractProducts($html, $url);
+            if (empty($products)) {
+                $products = $this->parseJsonLd($html, $url);
+            }
+            
+            if (!empty($products)) {
+                try {
+                    $rows = array_map(fn($p) => $profile->sanitize($p), $products);
                     DB::transaction(function () use ($rows) {
                         foreach (array_chunk($rows, 100) as $chunk) {
-                            Product::upsert($chunk, ['url'], ['title', 'price', 'image_url', 'description', 'stars']);
+                            Product::upsert($chunk, ['url'], ['title', 'price', 'image_url', 'description', 'stars', 'reviews']);
                         }
                     });
-                    $inserted += count($rows);
-                } else {
-                    // Try structured or single product
-                    $isList = $this->looksListy($html);
-                    $data = !$isList
-                        ? (ProductParsers::parseJsonLdOrMicrodata($html, $url) ?? ProductParsers::parseSingleProduct($html, $url))
-                        : ProductParsers::parseSingleProduct($html, $url);
-
-                    if ($data) {
-                        $row = is_array($data) && isset($data[0]) && is_array($data[0])
-                            ? $this->dbSanitize(['url' => $data[0]['url'] ?? $url] + $data[0])
-                            : $this->dbSanitize(['url' => $data['url'] ?? $url] + $data);
-                        Product::updateOrCreate(['url' => $row['url']], $row);
-                        $inserted++;
-                    }
+                    $totalInserted += count($rows);
+                } catch (\Throwable $e) {
+                    Log::warning('Crawl store failed: ' . $e->getMessage());
                 }
-            } catch (\Throwable $e) {
-                Log::warning('crawl parse/store failed: ' . $e->getMessage(), ['url' => $url]);
             }
-
-            // Queue links
-            foreach (Crawler::extractLinks($html, $url, $scopePrefix) as $lnk) {
-                if (!isset($visited[$lnk])) {
-                    $visited[$lnk] = true;
-                    $q->enqueue($lnk);
+            
+            // Extract links
+            $dom = HtmlUtils::dom($html);
+            $xpath = HtmlUtils::xp($dom);
+            $baseHost = parse_url($url, PHP_URL_HOST);
+            
+            foreach ($xpath->query("//a[@href]") as $link) {
+                $href = $link->getAttribute('href');
+                if ($href && $href !== '#') {
+                    $absUrl = HtmlUtils::resolveUrl($url, $href);
+                    $linkHost = parse_url($absUrl, PHP_URL_HOST);
+                    
+                    if ($linkHost === $baseHost && !isset($visited[$absUrl])) {
+                        $visited[$absUrl] = true;
+                        $queue->enqueue($absUrl);
+                    }
                 }
             }
         }
 
-        Log::info('crawl done', ['start' => $startUrl, 'pages' => $pages, 'inserted' => $inserted, 'scope' => $scopePrefix]);
-        return $inserted;
+        Log::info("Crawl done: $totalInserted products from $pagesProcessed pages");
+        return $totalInserted;
     }
 
-    // ----------------- helpers -----------------
-
-    private function dbSanitize(array $row): array
+    private function parseJsonLd(string $html, string $url): array
     {
-        return [
-            'title' => $row['title'] ?? null,
-            'price' => $row['price'] ?? null,
-            'image_url' => $row['image_url'] ?? null,
-            'url' => $row['url'] ?? null,
-            'description' => $row['description'] ?? null,
-            'stars' => $row['stars'] ?? null,
-        ];
-    }
+        if (!preg_match_all('#<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>#is', $html, $matches)) {
+            return [];
+        }
 
-    private function looksListy(string $html): bool
-    {
-        // quick heuristic: many <div class="thumbnail"> or many price nodes
-        $thumbs = substr_count($html, 'thumbnail');
-        if ($thumbs >= 3)
-            return true;
-        $priceHits = preg_match_all('/class=["\'][^"\']*price[^"\']*["\']/i', $html);
-        return $priceHits >= 3;
+        $products = [];
+        
+        foreach ($matches[1] as $json) {
+            $data = json_decode(html_entity_decode($json, ENT_QUOTES | ENT_HTML5), true);
+            if (!$data) continue;
+            
+            $nodes = isset($data['@type']) ? [$data] : $data;
+            
+            foreach ((array) $nodes as $node) {
+                $type = $node['@type'] ?? '';
+                
+                if (strtolower($type) === 'product') {
+                    $price = null;
+                    if (isset($node['offers'])) {
+                        $offers = isset($node['offers']['@type']) ? [$node['offers']] : $node['offers'];
+                        foreach ((array) $offers as $offer) {
+                            if (isset($offer['price'])) {
+                                $price = is_numeric($offer['price']) ? (float) $offer['price'] : HtmlUtils::parsePriceText($offer['price']);
+                                break;
+                            }
+                        }
+                    }
+                    
+                    if (!empty($node['name']) && $price !== null) {
+                        $products[] = [
+                            'title' => $node['name'],
+                            'price' => $price,
+                            'image_url' => isset($node['image']) ? HtmlUtils::resolveUrl($url, is_array($node['image']) ? $node['image'][0] : $node['image']) : null,
+                            'url' => $url,
+                            'description' => $node['description'] ?? null,
+                            'stars' => null,
+                        ];
+                    }
+                }
+            }
+        }
+        
+        return $products;
     }
 }
