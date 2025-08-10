@@ -84,12 +84,12 @@ export default function Pagination({ pagination, onPageChange }: PaginationProps
                 onClick={() => typeof page === 'number' ? onPageChange(page) : undefined}
                 disabled={typeof page === 'string'}
                 className={`
-                  relative inline-flex items-center px-4 py-2 text-sm font-medium rounded-md
+                  relative inline-flex items-center px-4 py-2 text-sm font-medium rounded-md cursor-pointer
                   ${
                     page === current_page
                       ? 'bg-blue-600 text-white border border-blue-600'
                       : typeof page === 'string'
-                      ? 'text-gray-400 cursor-default'
+                      ? 'text-gray-400'
                       : 'text-gray-700 bg-white border border-gray-300 hover:bg-gray-50'
                   }
                 `}
@@ -103,7 +103,7 @@ export default function Pagination({ pagination, onPageChange }: PaginationProps
           <button
             onClick={() => onPageChange(current_page + 1)}
             disabled={current_page >= last_page}
-            className="relative inline-flex items-center px-3 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="relative cursor-pointer inline-flex items-center px-3 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Next
             <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">

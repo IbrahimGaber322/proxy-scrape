@@ -57,14 +57,14 @@ export default function ProductCard({ product, showDescription = true }: Product
             </svg>
           ))}
         </div>
-        <span className="text-sm text-gray-600 ml-1">({Number(rating).toFixed(1)})</span>
+        <span className="text-sm text-gray-700 ml-1 font-medium">({Number(rating).toFixed(1)})</span>
       </div>
     );
   };
 
   return (
-    <div className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-all duration-300 transform hover:-translate-y-1">
-      <div className="relative h-48 bg-gray-200">
+    <div className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-xl transition-all duration-300 transform hover:-translate-y-2 border border-gray-100">
+      <div className="relative h-48 bg-gradient-to-br from-gray-50 to-gray-100">
         {product.image_url ? (
           <Image
             src={product.image_url}
@@ -78,21 +78,25 @@ export default function ProductCard({ product, showDescription = true }: Product
             }}
           />
         ) : (
-          <div className="flex items-center justify-center h-full text-gray-400">
-            <svg
-              className="w-12 h-12"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-              />
-            </svg>
+          <div className="flex flex-col items-center justify-center h-full text-gray-500">
+            <div className="bg-white rounded-full p-3 shadow-sm mb-2">
+              <svg
+                className="w-8 h-8 text-gray-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
+                />
+              </svg>
+            </div>
+            <span className="text-xs font-medium text-gray-400 bg-white bg-opacity-75 px-2 py-1 rounded">
+              No Image
+            </span>
           </div>
         )}
         
@@ -120,7 +124,7 @@ export default function ProductCard({ product, showDescription = true }: Product
         
         {/* Description */}
         {showDescription && product.description && (
-          <p className="text-sm text-gray-600 line-clamp-2 leading-relaxed">
+          <p className="text-sm text-gray-700 line-clamp-2 leading-relaxed">
             {product.description}
           </p>
         )}
@@ -132,13 +136,13 @@ export default function ProductCard({ product, showDescription = true }: Product
           </div>
         )}
         
-        <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-          <span className="text-2xl font-bold text-green-600">
+        <div className="flex items-center justify-between pt-3 border-t border-gray-150">
+          <span className="text-2xl font-bold text-emerald-600">
             {formatPrice(product.price)}
           </span>
           
-          <div className="flex flex-col items-end">
-            <span className="text-xs text-gray-500">
+          <div className="flex flex-col items-end space-y-1">
+            <span className="text-xs text-gray-600 font-medium">
               {formatDate(product.created_at)}
             </span>
             {product.url && (
@@ -146,9 +150,9 @@ export default function ProductCard({ product, showDescription = true }: Product
                 href={product.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-blue-600 hover:text-blue-800 mt-1 flex items-center"
+                className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center transition-colors duration-200 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded-md"
               >
-                View
+                View Product
                 <svg className="w-3 h-3 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                 </svg>

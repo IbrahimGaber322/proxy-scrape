@@ -109,41 +109,60 @@ export default function ScrapePage() {
         <div className="grid lg:grid-cols-3 gap-8">
           {/* Scrape Form */}
           <div className="lg:col-span-1">
-            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 sticky top-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">
-                Scraping Configuration
-              </h2>
+            <div className="bg-white rounded-xl shadow-lg border border-gray-200 p-6 sticky top-8">
+              <div className="flex items-center mb-6">
+                <div className="bg-gradient-to-r from-blue-500 to-purple-600 rounded-lg p-2 mr-3">
+                  <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
+                </div>
+                <h2 className="text-xl font-semibold text-gray-900">
+                  Scraping Configuration
+                </h2>
+              </div>
               
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <label htmlFor="url" className="block text-sm font-medium text-gray-700 mb-2">
                     Product URL
                   </label>
-                  <input
-                    id="url"
-                    type="url"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    placeholder="https://example.com/product-page"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    required
-                  />
-                  <p className="text-xs text-gray-500 mt-1">
+                  <div className="relative">
+                    <input
+                      id="url"
+                      type="url"
+                      className="w-full text-black border border-gray-300 rounded-lg px-4 py-3 pl-10 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+                      placeholder="https://example.com/product-page"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      required
+                    />
+                    <svg className="absolute left-3 top-3.5 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                    </svg>
+                  </div>
+                  <p className="text-xs text-gray-600 mt-1">
                     Enter a product page or category URL to scrape
                   </p>
                 </div>
 
-                <div className="flex items-center">
+                <div className="flex items-center p-3 bg-gray-50 rounded-lg border border-gray-200">
                   <input
                     id="deep"
                     type="checkbox"
                     checked={deep}
                     onChange={(e) => setDeep(e.target.checked)}
-                    className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                    className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded cursor-pointer"
                   />
-                  <label htmlFor="deep" className="ml-2 block text-sm text-gray-900">
+                  <label htmlFor="deep" className="ml-3 block text-sm font-medium text-gray-900">
                     Deep crawl (follow links)
                   </label>
+                  <div className="ml-auto">
+                    <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${
+                      deep ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-600'
+                    }`}>
+                      {deep ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
                 </div>
 
                 {deep && (
@@ -158,9 +177,9 @@ export default function ScrapePage() {
                       max="2000"
                       value={maxPages}
                       onChange={(e) => setMaxPages(Number(e.target.value))}
-                      className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
                     />
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-xs text-gray-600 mt-1">
                       Limit the number of pages to crawl (1-2000)
                     </p>
                   </div>
@@ -169,7 +188,7 @@ export default function ScrapePage() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full bg-blue-600 text-white rounded-lg px-4 py-3 font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center"
+                  className="w-full cursor-pointer bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg px-4 py-4 font-semibold hover:from-blue-700 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
                 >
                   {loading ? (
                     <>
@@ -189,44 +208,58 @@ export default function ScrapePage() {
 
               {/* Status Messages */}
               {error && (
-                <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-4">
-                  <div className="flex items-center">
-                    <svg className="w-5 h-5 text-red-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span className="text-red-800 text-sm">{error}</span>
+                <div className="mt-6 bg-gradient-to-r from-red-50 to-pink-50 border border-red-200 rounded-lg p-4 shadow-sm">
+                  <div className="flex items-start">
+                    <div className="flex-shrink-0">
+                      <svg className="w-5 h-5 text-red-600 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </div>
+                    <div className="ml-3">
+                      <h3 className="text-sm font-medium text-red-800 mb-1">Error</h3>
+                      <p className="text-sm text-red-700">{error}</p>
+                    </div>
                   </div>
                 </div>
               )}
 
               {result && (
-                <div className={`mt-4 border rounded-lg p-4 ${
+                <div className={`mt-6 border rounded-lg p-4 shadow-sm ${
                   result.success 
-                    ? 'bg-green-50 border-green-200' 
-                    : 'bg-red-50 border-red-200'
+                    ? 'bg-gradient-to-r from-green-50 to-emerald-50 border-green-200' 
+                    : 'bg-gradient-to-r from-red-50 to-pink-50 border-red-200'
                 }`}>
-                  <div className="flex items-center">
-                    <svg 
-                      className={`w-5 h-5 mr-2 ${
-                        result.success ? 'text-green-600' : 'text-red-600'
-                      }`} 
-                      fill="none" 
-                      stroke="currentColor" 
-                      viewBox="0 0 24 24"
-                    >
-                      {result.success ? (
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      ) : (
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                      )}
-                    </svg>
-                    <div className={`text-sm ${
-                      result.success ? 'text-green-800' : 'text-red-800'
-                    }`}>
-                      <div className="font-medium">{result.message}</div>
+                  <div className="flex items-start">
+                    <div className="flex-shrink-0">
+                      <svg 
+                        className={`w-5 h-5 mt-0.5 ${
+                          result.success ? 'text-green-600' : 'text-red-600'
+                        }`} 
+                        fill="none" 
+                        stroke="currentColor" 
+                        viewBox="0 0 24 24"
+                      >
+                        {result.success ? (
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                        ) : (
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        )}
+                      </svg>
+                    </div>
+                    <div className="ml-3">
+                      <h3 className={`text-sm font-medium mb-1 ${
+                        result.success ? 'text-green-800' : 'text-red-800'
+                      }`}>
+                        {result.success ? 'Success!' : 'Failed'}
+                      </h3>
+                      <p className={`text-sm ${
+                        result.success ? 'text-green-700' : 'text-red-700'
+                      }`}>
+                        {result.message}
+                      </p>
                       {result.success && result.inserted && (
-                        <div className="mt-1">
-                          {result.inserted} products {result.inserted === 1 ? 'was' : 'were'} scraped
+                        <div className="mt-2 text-sm text-green-700 font-medium">
+                          ✨ {result.inserted} products {result.inserted === 1 ? 'was' : 'were'} successfully scraped
                         </div>
                       )}
                     </div>
@@ -239,12 +272,19 @@ export default function ScrapePage() {
           {/* Results */}
           <div className="lg:col-span-2">
             {scrapedProducts.length > 0 && (
-              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+              <div className="bg-white rounded-xl shadow-lg border border-gray-200 p-6">
                 <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-semibold text-gray-900">
-                    Recently Scraped Products
-                  </h2>
-                  <span className="bg-green-100 text-green-800 text-sm font-medium px-3 py-1 rounded-full">
+                  <div className="flex items-center">
+                    <div className="bg-gradient-to-r from-green-500 to-emerald-600 rounded-lg p-2 mr-3">
+                      <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </div>
+                    <h2 className="text-xl font-semibold text-gray-900">
+                      Recently Scraped Products
+                    </h2>
+                  </div>
+                  <span className="bg-gradient-to-r from-green-100 to-emerald-100 text-green-800 text-sm font-semibold px-4 py-2 rounded-full border border-green-200">
                     {scrapedProducts.length} products
                   </span>
                 </div>
@@ -275,10 +315,17 @@ export default function ScrapePage() {
 
             {/* Instructions */}
             {!result && !loading && (
-              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                <h2 className="text-xl font-semibold text-gray-900 mb-4">
-                  How to Scrape Products
-                </h2>
+              <div className="bg-gradient-to-br from-white to-blue-50 rounded-xl shadow-lg border border-blue-100 p-6">
+                <div className="flex items-center mb-6">
+                  <div className="bg-gradient-to-r from-blue-500 to-indigo-600 rounded-lg p-2 mr-3">
+                    <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                  <h2 className="text-xl font-semibold text-gray-900">
+                    How to Scrape Products
+                  </h2>
+                </div>
                 
                 <div className="space-y-4">
                   <div className="flex items-start">
@@ -300,7 +347,7 @@ export default function ScrapePage() {
                     <div className="ml-4">
                       <h3 className="font-medium text-gray-900">Choose Scraping Mode</h3>
                       <p className="text-gray-600 text-sm mt-1">
-                        For single products, leave "Deep crawl" unchecked. For category pages, enable it to follow product links.
+                        For single products, leave Deep crawl unchecked. For category pages, enable it to follow product links.
                       </p>
                     </div>
                   </div>
@@ -318,25 +365,34 @@ export default function ScrapePage() {
                   </div>
                 </div>
 
-                <div className="mt-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <h4 className="font-medium text-blue-900 mb-2">💡 Try these test URLs:</h4>
+                <div className="mt-6 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg p-4">
+                  <h4 className="font-semibold text-blue-900 mb-3 flex items-center">
+                    <span className="text-xl mr-2">💡</span>
+                    Try these test URLs:
+                  </h4>
                   <div className="space-y-2 text-sm">
                     <div>
-                      <strong>Laptop Category:</strong>
+                      <strong className="text-gray-900">Laptop Category:</strong>
                       <button 
                         onClick={() => setUrl('https://webscraper.io/test-sites/e-commerce/allinone/computers/laptops')}
-                        className="ml-2 text-blue-600 hover:text-blue-800 underline"
+                        className="ml-2 text-blue-600 hover:text-blue-800 underline cursor-pointer flex"
                       >
                         webscraper.io/test-sites/e-commerce/allinone/computers/laptops
+                        <svg className="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                        </svg>
                       </button>
                     </div>
                     <div>
-                      <strong>Single Product:</strong>
+                      <strong className="text-gray-900">Single Product:</strong>
                       <button 
                         onClick={() => setUrl('https://webscraper.io/test-sites/e-commerce/allinone/product/60')}
-                        className="ml-2 text-blue-600 hover:text-blue-800 underline"
+                        className="ml-2 text-blue-600 hover:text-blue-800 underline cursor-pointer flex"
                       >
-                        webscraper.io/test-sites/e-commerce/allinone/product/60
+                        https://webscraper.io/test-sites/e-commerce/allinone/product/60
+                        <svg className="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                        </svg>
                       </button>
                     </div>
                   </div>
