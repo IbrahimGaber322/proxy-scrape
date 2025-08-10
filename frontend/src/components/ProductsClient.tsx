@@ -25,9 +25,14 @@ export default function ProductsClient({
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [pagination, setPagination] = useState<PaginationInfo | null>(initialPagination);
   const [params, setParams] = useState<PaginationParams>(initialParams);
+
+  // Set initial timestamp only on client side to avoid hydration mismatch
+  useEffect(() => {
+    setLastUpdated(new Date());
+  }, []);
 
   const fetchProducts = useCallback(async (fetchParams = params, showLoading = false) => {
     try {
@@ -126,7 +131,7 @@ export default function ProductsClient({
             <div className="flex items-center space-x-4">
               <div className="flex items-center space-x-2 text-sm text-gray-500">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                <span>Auto-refresh: {lastUpdated.toLocaleTimeString()}</span>
+                <span>Auto-refresh: {lastUpdated ? lastUpdated.toLocaleTimeString() : 'Ready'}</span>
               </div>
               <button
                 onClick={handleRefresh}
