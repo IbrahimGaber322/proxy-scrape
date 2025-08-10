@@ -28,7 +28,7 @@ export default function ScrapePage() {
     setError(null);
 
     try {
-      const response = await fetch("http://localhost:3000/api/scrape", {
+      const response = await fetch("http://localhost:8000/api/scrape", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -62,7 +62,7 @@ export default function ScrapePage() {
 
   const fetchLatestProducts = async () => {
     try {
-      const response = await fetch("http://localhost:3000/api/products?per_page=20&sort_by=created_at&sort_order=desc");
+      const response = await fetch("http://localhost:8000/api/products?per_page=20&sort_by=created_at&sort_order=desc");
       if (response.ok) {
         const data = await response.json();
         if (data.success) {
