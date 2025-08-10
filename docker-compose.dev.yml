@@ -37,6 +37,8 @@ services:
       - APP_URL=http://localhost:8000
       - LOG_CHANNEL=stderr
       - LOG_LEVEL=debug
+      - COMPOSER_ALLOW_SUPERUSER=1
+      - COMPOSER_MEMORY_LIMIT=-1
     depends_on:
       - mysql
     networks:
