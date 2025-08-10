@@ -57,7 +57,16 @@ final class ProductParsers
                 $desc = trim((string) $xp->evaluate("string(.//p[contains(@class,'description')])", $node));
                 $desc = $desc !== '' ? $desc : null;
 
-                $stars = (float) $xp->evaluate("count(.//span[contains(@class,'glyphicon-star') and not(contains(@class,'-empty'))])", $node) ?: null;
+                // Get stars from data-rating attribute or count star elements
+                $ratingNode = $xp->query(".//*[@data-rating]", $node)->item(0);
+                $stars = null;
+                if ($ratingNode) {
+                    $stars = (float) $ratingNode->getAttribute('data-rating');
+                } else {
+                    // Fallback to counting star icons (Bootstrap or custom)
+                    $starCount = $xp->evaluate("count(.//span[contains(@class,'star') and not(contains(@class,'empty'))])", $node);
+                    $stars = $starCount > 0 ? (float) $starCount : null;
+                }
 
                 $key = strtolower($url . '|' . $title);
                 if (isset($seen[$key]))
@@ -78,21 +87,14 @@ final class ProductParsers
         }
 
         // ====== Phase 2: generic card detection ======
-        // Strategy: smallest container that has (a product-looking link) + (a price node) and is not inside nav/header/footer/aside/breadcrumbs
+        // Only run if Phase 1 didn't find products (avoid duplicates)
+        // Simplified: look for divs with product-like classes that have links and prices
         $cards = $xp->query("
-            //*[not(ancestor::nav or ancestor::header or ancestor::footer or ancestor::aside or ancestor::ol[contains(@class,'breadcrumb')])]
+            //div[contains(@class,'card') or contains(@class,'product') or contains(@class,'item')]
+              [not(ancestor::nav or ancestor::header or ancestor::footer or ancestor::aside)]
+              [not(ancestor::div[contains(@class,'thumbnail')])]
               [descendant::a[@href and not(starts-with(@href,'#'))]]
-              [descendant::*[
-                    contains(translate(@class,'PRICE','price'),'price')
-                 or contains(translate(@id,'PRICE','price'),'price')
-               ]]
-              [not(descendant::*[
-                    (descendant::a[@href and not(starts-with(@href,'#'))])
-                    and (descendant::*[
-                        contains(translate(@class,'PRICE','price'),'price')
-                        or contains(translate(@id,'PRICE','price'),'price')
-                    ])
-               ])]
+              [descendant::*[contains(translate(concat(' ',@class,' '),'PRICE','price'),' price ')]]
         ");
 
         if ($cards && $cards->length) {
@@ -145,6 +147,20 @@ final class ProductParsers
                 if ($image && self::looksLikeLogoOrIcon($image))
                     $image = null;
 
+                // Get description
+                $descNode = $xp->query(".//p[contains(@class,'description')]", $card)->item(0);
+                $description = $descNode ? trim($descNode->textContent) : null;
+
+                // Get stars
+                $ratingNode = $xp->query(".//*[@data-rating]", $card)->item(0);
+                $stars = null;
+                if ($ratingNode) {
+                    $stars = (float) $ratingNode->getAttribute('data-rating');
+                } else {
+                    $starCount = $xp->evaluate("count(.//span[contains(@class,'star') and not(contains(@class,'empty'))])", $card);
+                    $stars = $starCount > 0 ? (float) $starCount : null;
+                }
+
                 $key = strtolower($url . '|' . $title);
                 if (isset($seen[$key]))
                     continue;
@@ -155,8 +171,8 @@ final class ProductParsers
                     'price' => $price,
                     'image_url' => $image,
                     'url' => $url,
-                    'description' => null,
-                    'stars' => null,
+                    'description' => $description,
+                    'stars' => $stars,
                 ];
             }
         }
@@ -175,15 +191,18 @@ final class ProductParsers
 
         $title = null;
         foreach ([
-            'string(//meta[@property="og:title"]/@content)',
-            'string(//meta[@name="title"]/@content)',
             'string(//h1[contains(@class,"product")])',
             'string(//h1[contains(@class,"title")])',
+            'string(//h4[contains(@class,"title")])',
+            'string(//h2[contains(@class,"title")])',
+            'string(//h3[contains(@class,"title")])',
             'string(//h1)',
+            'string(//meta[@property="og:title"]/@content)',
+            'string(//meta[@name="title"]/@content)',
             'string(//title)',
         ] as $sel) {
             $val = trim((string) $xp->evaluate($sel));
-            if ($val !== '') {
+            if ($val !== '' && !self::looksLikeNavTitle($val)) {
                 $title = $val;
                 break;
             }
@@ -325,7 +344,13 @@ final class ProductParsers
         $t = trim(Str::of($t)->lower());
         if ($t === '')
             return true;
-        $bad = ['home', 'categories', 'all products', 'shop', 'store', 'catalog', 'menu', 'search', 'login', 'sign in', 'signup', 'register'];
+        $bad = ['home', 'categories', 'all products', 'shop', 'store', 'catalog', 'menu', 'search', 'login', 'sign in', 'signup', 'register', 'test sites'];
+        
+        // Filter out webscraper.io specific navigation titles
+        if (str_contains($t, 'web scraper')) {
+            return true;
+        }
+        
         return in_array($t, $bad, true);
     }
 
