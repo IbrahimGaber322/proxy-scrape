@@ -1,0 +1,40 @@
+FROM php:8.2-fpm
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    git \
+    curl \
+    libpng-dev \
+    libonig-dev \
+    libxml2-dev \
+    zip \
+    unzip \
+    nginx \
+ && rm -rf /var/lib/apt/lists/*
+
+# PHP extensions
+RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath gd
+
+# Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+
+# Copy only composer files first for better layer caching
+COPY composer.json composer.lock /var/www/html/
+
+# Install dependencies (including dev) – no scripts to avoid failing before env is ready
+RUN composer install --no-interaction --prefer-dist --no-progress
+
+# Copy nginx config
+COPY nginx.conf /etc/nginx/nginx.conf
+
+# Entrypoint for dev (composer install if needed, migrate, clear caches, start services)
+COPY entrypoint.dev.sh /entrypoint.dev.sh
+RUN chmod +x /entrypoint.dev.sh
+
+EXPOSE 8000
+
+CMD ["/entrypoint.dev.sh"]
+
+

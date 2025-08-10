@@ -27,11 +27,10 @@ class ScrapingService
     private int $uaIdx = 0;
     private int $alIdx = 0;
 
-    // in-memory (per-process) host pacing
     private static array $hostLastHitAt = [];
-    private static array $proxyScores = []; // host:port => score
+    private static array $proxyScores = [];
 
-    // === Tunables (env or defaults) ===
+    // Tunables
     private int $timeout;
     private int $connectTimeout;
     private int $maxRetries;
@@ -40,30 +39,37 @@ class ScrapingService
     private int $maxDelayMs;
     private bool $respectRobots;
     private ?string $proxyServiceUrl;
+    private int $maxRedirects;
+    private int $cacheTtlMinutes;
 
     public function __construct()
     {
-        $this->timeout         = (int) env('SCRAPER_TIMEOUT', 30);
-        $this->connectTimeout  = (int) env('SCRAPER_CONNECT_TIMEOUT', 10);
-        $this->maxRetries      = (int) env('SCRAPER_MAX_RETRIES', 3);
-        $this->maxConcurrency  = (int) env('SCRAPER_MAX_CONCURRENCY', 6);
-        $this->minDelayMs      = (int) env('SCRAPER_MIN_DELAY_MS', 250);
-        $this->maxDelayMs      = (int) env('SCRAPER_MAX_DELAY_MS', 700);
-        $this->respectRobots   = (bool) env('SCRAPER_RESPECT_ROBOTS', false);
+        $this->timeout = (int) env('SCRAPER_TIMEOUT', 30);
+        $this->connectTimeout = (int) env('SCRAPER_CONNECT_TIMEOUT', 10);
+        $this->maxRetries = (int) env('SCRAPER_MAX_RETRIES', 3);
+        $this->maxConcurrency = (int) env('SCRAPER_MAX_CONCURRENCY', 6);
+        $this->minDelayMs = (int) env('SCRAPER_MIN_DELAY_MS', 250);
+        $this->maxDelayMs = (int) env('SCRAPER_MAX_DELAY_MS', 700);
+        $this->respectRobots = (bool) env('SCRAPER_RESPECT_ROBOTS', false);
         $this->proxyServiceUrl = env('PROXY_API_URL', 'http://localhost:8081/api/v1/proxy/random');
+        $this->maxRedirects = (int) env('SCRAPER_MAX_REDIRECTS', 5);
+        $this->cacheTtlMinutes = (int) env('SCRAPER_CACHE_MINUTES', 360);
 
         $stack = HandlerStack::create();
 
-        // Retry (429, 5xx, connect errors) with exponential backoff + jitter
+        // Retry (429, 5xx, connect errors, 408/425) with exponential backoff + jitter
         $stack->push(Middleware::retry(
             function ($retries, RequestInterface $request, ?ResponseInterface $response = null, ?RequestException $exception = null) {
-                if ($retries >= $this->maxRetries) return false;
+                if ($retries >= $this->maxRetries)
+                    return false;
 
-                if ($exception instanceof ConnectException) return true;
+                if ($exception instanceof ConnectException)
+                    return true;
 
-                if ($response) {
-                    $code = $response->getStatusCode();
-                    if ($code === 429 || ($code >= 500 && $code < 600)) return true;
+                $code = $response?->getStatusCode();
+                if ($code) {
+                    if ($code === 429 || $code === 408 || $code === 425 || ($code >= 500 && $code < 600))
+                        return true;
                 }
                 return false;
             },
@@ -72,8 +78,9 @@ class ScrapingService
             }
         ));
 
-        // Middleware to auto-rotate UA / Accept-Language if caller didn't set them
+        // Apply UA/AL + per-request polite delay even for async calls
         $stack->push(Middleware::mapRequest(function (RequestInterface $request) {
+            $this->politeDelay((string) $request->getUri());
             if (!$request->hasHeader('User-Agent')) {
                 $request = $request->withHeader('User-Agent', $this->nextUA());
             }
@@ -84,17 +91,21 @@ class ScrapingService
         }));
 
         $this->client = new Client([
-            'timeout'         => $this->timeout,
+            'timeout' => $this->timeout,
             'connect_timeout' => $this->connectTimeout,
-            'handler'         => $stack,
-            'http_errors'     => false,
-            'headers'         => [
-                'Accept'          => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                'Cache-Control'   => 'no-cache',
-                'Sec-Fetch-Site'  => 'none',
-                'Sec-Fetch-Mode'  => 'navigate',
-                'Sec-Fetch-User'  => '?1',
-                'Sec-Fetch-Dest'  => 'document',
+            'handler' => $stack,
+            'http_errors' => false,
+            'allow_redirects' => ['max' => $this->maxRedirects, 'track_redirects' => true],
+            'headers' => [
+                'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Cache-Control' => 'no-cache',
+                'Sec-Fetch-Site' => 'none',
+                'Sec-Fetch-Mode' => 'navigate',
+                'Sec-Fetch-User' => '?1',
+                'Sec-Fetch-Dest' => 'document',
+                'Accept-Encoding' => 'gzip, deflate, br',
+                'Upgrade-Insecure-Requests' => '1',
+                'DNT' => '1',
             ],
         ]);
 
@@ -112,30 +123,29 @@ class ScrapingService
         ];
     }
 
-    // ========== Public API ==========
-
     /** Scrape a URL; returns either a single product or a list (array of products). */
     public function scrapeProduct(string $url): ?array
     {
         try {
             $html = $this->fetchHtmlSmart($url);
-            if ($html === null) return null;
+            if ($html === null)
+                return null;
 
-            // Prefer structured data
             $fromLD = $this->parseFromJsonLd($html, $url);
-            if ($fromLD) return $fromLD;
+            if ($fromLD)
+                return $fromLD;
 
             $fromMicro = $this->parseFromMicrodata($html, $url);
-            if ($fromMicro) return $fromMicro;
+            if ($fromMicro)
+                return $fromMicro;
 
-            // Then DOM/XPath: list first (webscraper test site & similar)
             $list = $this->parseProductList($html, $url);
-            if (!empty($list)) return $list;
+            if (!empty($list))
+                return $list;
 
-            // Fallback single
             return $this->parseProduct($html, $url) ?: null;
         } catch (\Throwable $e) {
-            Log::error('scrapeProduct error: '.$e->getMessage(), ['url' => $url]);
+            Log::error('scrapeProduct error: ' . $e->getMessage(), ['url' => $url]);
             return null;
         }
     }
@@ -144,7 +154,8 @@ class ScrapingService
     public function scrapeAndStore(string $url): bool
     {
         $data = $this->scrapeProduct($url);
-        if (!$data) return false;
+        if (!$data)
+            return false;
 
         $isList = is_array($data) && isset($data[0]) && is_array($data[0]);
 
@@ -155,9 +166,7 @@ class ScrapingService
                     return $this->dbSanitize($r);
                 }, $data);
 
-                // Bulk upsert on unique "url"
                 DB::transaction(function () use ($rows) {
-                    // split into chunks to avoid param limits
                     foreach (array_chunk($rows, 100) as $chunk) {
                         Product::upsert($chunk, ['url'], ['title', 'price', 'image_url', 'description', 'stars', 'currency']);
                     }
@@ -169,7 +178,7 @@ class ScrapingService
             }
             return true;
         } catch (\Throwable $e) {
-            Log::error('DB upsert failed: '.$e->getMessage(), ['url' => $url]);
+            Log::error('DB upsert failed: ' . $e->getMessage(), ['url' => $url]);
             return false;
         }
     }
@@ -183,27 +192,31 @@ class ScrapingService
         $requests = function ($urls) {
             foreach ($urls as $u) {
                 yield function () use ($u) {
-                    // Let fetchHtmlSmart handle pacing, robots, caching, proxy, etc.
-                    return $this->client->getAsync($u, $this->requestOptionsFor($u, /*conditional*/ true));
+                    return $this->client->getAsync($u, $this->requestOptionsFor($u, true));
                 };
             }
         };
 
         $pool = new Pool($this->client, $requests($urls), [
             'concurrency' => $concurrency,
-            'fulfilled'   => function (ResponseInterface $response, $index) use ($urls, &$out) {
+            'fulfilled' => function (ResponseInterface $response, $index) use ($urls, &$out) {
                 $url = $urls[$index];
                 $html = $this->coerceHtml($response);
-                if ($html === null) { $out[$url] = false; return; }
+                if ($html === null) {
+                    $out[$url] = false;
+                    return;
+                }
 
                 try {
-                    // structured → list → single
                     $data = $this->parseFromJsonLd($html, $url)
                         ?? $this->parseFromMicrodata($html, $url)
                         ?? $this->parseProductList($html, $url)
                         ?? $this->parseProduct($html, $url);
 
-                    if (!$data) { $out[$url] = false; return; }
+                    if (!$data) {
+                        $out[$url] = false;
+                        return;
+                    }
 
                     $isList = is_array($data) && isset($data[0]) && is_array($data[0]);
                     if ($isList) {
@@ -219,53 +232,61 @@ class ScrapingService
                     }
                     $out[$url] = true;
                 } catch (\Throwable $e) {
-                    Log::error('scrapeMultiple handler failed: '.$e->getMessage(), ['url' => $url]);
+                    Log::error('scrapeMultiple handler failed: ' . $e->getMessage(), ['url' => $url]);
                     $out[$url] = false;
                 }
             },
-            'rejected'    => function ($reason, $index) use ($urls, &$out) {
+            'rejected' => function ($reason, $index) use ($urls, &$out) {
                 $url = $urls[$index];
                 Log::warning('Request rejected', ['url' => $url, 'reason' => (string) $reason]);
                 $out[$url] = false;
             },
         ]);
 
-        // Drive the pool
         $pool->promise()->wait();
-
         return $out;
     }
 
-    /** BFS crawl within a scope, persist as we go. */
-    public function crawlAndStore(string $startUrl, int $maxPages = 500): int
+    /**
+     * BFS crawl within a scope (optional) and persist.
+     * @param string $startUrl
+     * @param int $maxPages
+     * @param string|null $scopePrefix  If provided, only visit URLs under this path.
+     * @param callable|null $shouldVisit function(string $absUrl): bool  Additional filter.
+     */
+    public function crawlAndStore(string $startUrl, int $maxPages = 500, ?string $scopePrefix = null, ?callable $shouldVisit = null): int
     {
         $startHtml = $this->fetchHtmlSmart($startUrl);
-        if ($startHtml === null) return 0;
+        if ($startHtml === null)
+            return 0;
 
-        // Scope: everything under /test-sites/e-commerce/allinone by default (webscraper demo)
-        $path   = parse_url($startUrl, PHP_URL_PATH) ?: '/';
-        $prefix = '/test-sites/e-commerce/allinone';
-        if (!str_starts_with($path, $prefix)) {
-            $pos = strpos($path, '/allinone');
-            $prefix = $pos !== false ? substr($path, 0, $pos + strlen('/allinone')) : rtrim($path, '/');
+        $path = parse_url($startUrl, PHP_URL_PATH) ?: '/';
+        if ($scopePrefix === null) {
+            $prefix = '/test-sites/e-commerce/allinone';
+            if (!str_starts_with($path, $prefix)) {
+                $pos = strpos($path, '/allinone');
+                $prefix = $pos !== false ? substr($path, 0, $pos + strlen('/allinone')) : rtrim($path, '/');
+            }
+        } else {
+            $prefix = $scopePrefix;
         }
 
-        $q        = new \SplQueue();
-        $visited  = [];
+        $q = new \SplQueue();
+        $visited = [];
         $normStart = $this->normalizeUrl($startUrl);
         $q->enqueue($normStart);
         $visited[$normStart] = true;
 
         $inserted = 0;
-        $pages    = 0;
+        $pages = 0;
 
         while (!$q->isEmpty() && $pages < $maxPages) {
-            $url  = $q->dequeue();
+            $url = $q->dequeue();
             $html = $url === $normStart ? $startHtml : $this->fetchHtmlSmart($url);
-            if ($html === null) continue;
+            if ($html === null)
+                continue;
             $pages++;
 
-            // Prefer list; if empty, try single
             $list = $this->parseProductList($html, $url);
             if (!empty($list)) {
                 $rows = array_map(fn($r) => $this->dbSanitize(['url' => $r['url'] ?? $url] + $r), $list);
@@ -276,23 +297,27 @@ class ScrapingService
                         }
                     });
                     $inserted += count($rows);
-                } catch (\Throwable $e) { /* ignore */ }
+                } catch (\Throwable $e) { /* ignore */
+                }
             } else {
                 if ($one = $this->parseProduct($html, $url)) {
                     try {
                         $row = $this->dbSanitize(['url' => $one['url'] ?? $url] + $one);
                         Product::updateOrCreate(['url' => $row['url']], $row);
                         $inserted++;
-                    } catch (\Throwable $e) { /* ignore */ }
+                    } catch (\Throwable $e) { /* ignore */
+                    }
                 }
             }
 
             foreach ($this->extractLinks($html, $url, $prefix) as $link) {
                 $n = $this->normalizeUrl($link);
-                if (!isset($visited[$n])) {
-                    $visited[$n] = true;
-                    $q->enqueue($n);
-                }
+                if (isset($visited[$n]))
+                    continue;
+                if ($shouldVisit && !$shouldVisit($n))
+                    continue;
+                $visited[$n] = true;
+                $q->enqueue($n);
             }
 
             $this->politeDelay($url);
@@ -302,21 +327,21 @@ class ScrapingService
         return $inserted;
     }
 
-    // ========== Fetching / Networking ==========
+    // -------- Fetching / Networking --------
 
     private function requestOptionsFor(string $url, bool $conditional = true): array
     {
         $opts = [];
 
-        // Conditional GET if we have ETag/Last-Modified cached
         if ($conditional) {
-            $etag  = Cache::get($this->ck($url, 'etag'));
-            $lm    = Cache::get($this->ck($url, 'lastmod'));
-            if ($etag) $opts['headers']['If-None-Match'] = $etag;
-            if ($lm)   $opts['headers']['If-Modified-Since'] = $lm;
+            $etag = Cache::get($this->ck($url, 'etag'));
+            $lm = Cache::get($this->ck($url, 'lastmod'));
+            if ($etag)
+                $opts['headers']['If-None-Match'] = $etag;
+            if ($lm)
+                $opts['headers']['If-Modified-Since'] = $lm;
         }
 
-        // Proxy (if any)
         if ($proxy = $this->getProxyFromService()) {
             if ($proxyUrl = $this->buildProxyUrl($proxy)) {
                 $opts['proxy'] = ['http' => $proxyUrl, 'https' => $proxyUrl];
@@ -328,40 +353,29 @@ class ScrapingService
 
     private function fetchHtmlSmart(string $url): ?string
     {
-        // robots.txt
         if ($this->respectRobots && !$this->robotsAllow($url)) {
             Log::info('Blocked by robots.txt', ['url' => $url]);
             return null;
         }
 
-        $this->politeDelay($url);
-
-        $opts = $this->requestOptionsFor($url, /*conditional*/ true);
-        // rotate UA / AL in middleware if missing; add per-request jitter headers
-        $opts['headers'] = array_merge($opts['headers'] ?? [], [
-            'DNT'           => '1',
-            'Upgrade-Insecure-Requests' => '1',
-        ]);
+        $opts = $this->requestOptionsFor($url, true);
 
         $res = $this->client->get($url, $opts);
 
-        // Handle 304 Not Modified
         if ($res->getStatusCode() === 304) {
             $cached = Cache::get($this->ck($url, 'body'));
-            if ($cached) return $cached;
-            // if body missing, refetch unconditionally
+            if ($cached)
+                return $cached;
             $res = $this->client->get($url, $this->requestOptionsFor($url, false));
         }
 
-        // Store caching hints
         if ($etag = $res->getHeaderLine('ETag')) {
-            Cache::put($this->ck($url, 'etag'), $etag, now()->addHours(6));
+            Cache::put($this->ck($url, 'etag'), $etag, now()->addMinutes($this->cacheTtlMinutes));
         }
         if ($lm = $res->getHeaderLine('Last-Modified')) {
-            Cache::put($this->ck($url, 'lastmod'), $lm, now()->addHours(6));
+            Cache::put($this->ck($url, 'lastmod'), $lm, now()->addMinutes($this->cacheTtlMinutes));
         }
 
-        // Mark bad proxies if banned/captcha
         $code = $res->getStatusCode();
         $body = (string) $res->getBody();
         if ($code === 403 || $code === 429 || $this->looksLikeCaptcha($body)) {
@@ -373,33 +387,33 @@ class ScrapingService
             return null;
         }
 
-        // Content-type sanity
         $ct = strtolower($res->getHeaderLine('Content-Type'));
         if ($ct && !str_contains($ct, 'text/html') && !str_contains($ct, 'application/xhtml')) {
             Log::warning('Unexpected content-type', ['ct' => $ct, 'url' => $url]);
             return null;
         }
 
-        // Coerce charset and cache body
         $html = $this->ensureUtf8($body);
-        Cache::put($this->ck($url, 'body'), $html, now()->addHours(6));
+        Cache::put($this->ck($url, 'body'), $html, now()->addMinutes($this->cacheTtlMinutes));
         return $html;
     }
 
     private function coerceHtml(ResponseInterface $res): ?string
     {
-        if ($res->getStatusCode() !== 200) return null;
+        if ($res->getStatusCode() !== 200)
+            return null;
         $ct = strtolower($res->getHeaderLine('Content-Type'));
-        if ($ct && !str_contains($ct, 'text/html') && !str_contains($ct, 'application/xhtml')) return null;
+        if ($ct && !str_contains($ct, 'text/html') && !str_contains($ct, 'application/xhtml'))
+            return null;
         return $this->ensureUtf8((string) $res->getBody());
     }
 
     private function politeDelay(string $url): void
     {
         $host = parse_url($url, PHP_URL_HOST) ?? 'unknown';
-        $now  = microtime(true);
+        $now = microtime(true);
         $last = self::$hostLastHitAt[$host] ?? 0.0;
-        $elapsedMs = (int) ( ($now - $last) * 1000 );
+        $elapsedMs = (int) (($now - $last) * 1000);
 
         $delay = random_int($this->minDelayMs, $this->maxDelayMs);
         if ($elapsedMs < $delay) {
@@ -408,82 +422,95 @@ class ScrapingService
         self::$hostLastHitAt[$host] = microtime(true);
     }
 
-    // ========== Proxy ==========
+    // -------- Proxy --------
+
     private function getProxyFromService(): ?array
     {
-        if (!$this->proxyServiceUrl) return null;
+        if (!$this->proxyServiceUrl)
+            return null;
         try {
             $res = $this->client->get($this->proxyServiceUrl, ['timeout' => 5]);
             $data = json_decode((string) $res->getBody(), true);
             if (!empty($data['success']) && !empty($data['data'])) {
-                return $data['data']; // host, port, username?, password?, scheme?
+                return $data['data'];
             }
         } catch (\Throwable $e) {
-            Log::debug('Proxy service failed: '.$e->getMessage());
+            Log::debug('Proxy service failed: ' . $e->getMessage());
         }
         return null;
     }
 
     private function punishCurrentProxy(): void
     {
-        // hook if you track which proxy was used; for simplicity this noop
-        // In production, wire the chosen proxy ID into request context and decrement score here.
+        // Wire up if you track proxy IDs per-request; left as a hook.
     }
 
     private function buildProxyUrl(?array $proxy): ?string
     {
-        if (!$proxy || empty($proxy['host']) || empty($proxy['port'])) return null;
+        if (!$proxy || empty($proxy['host']) || empty($proxy['port']))
+            return null;
         $scheme = $proxy['scheme'] ?? 'http';
-        $auth   = (!empty($proxy['username']) && !empty($proxy['password']))
-            ? $proxy['username'] . ':' . $proxy['password'] . '@'
+        $user = $proxy['username'] ?? null;
+        $pass = $proxy['password'] ?? null;
+        $auth = ($user !== null && $pass !== null)
+            ? rawurlencode($user) . ':' . rawurlencode($pass) . '@'
             : '';
-        return sprintf('%s://%s%s:%d', $scheme, $auth, $proxy['host'], (int) $proxy['port']);
+        $host = $proxy['host'];
+        $port = (int) $proxy['port'];
+        return sprintf('%s://%s%s:%d', $scheme, $auth, $host, $port);
     }
 
-    // ========== Parsing helpers ==========
+    // -------- Parsing helpers --------
 
     private function parseFromJsonLd(string $html, string $baseUrl): ?array
     {
         if (!preg_match_all('#<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>#is', $html, $m)) {
             return null;
         }
-        $all = [];
         foreach ($m[1] as $json) {
             $json = html_entity_decode($json, ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $data = json_decode($json, true);
-            if (!$data) continue;
+            if (!$data)
+                continue;
 
             $nodes = is_array($data) && Arr::isAssoc($data) ? [$data] : (array) $data;
             foreach ($nodes as $node) {
                 $type = $node['@type'] ?? $node['type'] ?? null;
-                if (is_array($type)) $type = $type[0] ?? null;
-                if (!$type) continue;
+                if (is_array($type))
+                    $type = $type[0] ?? null;
+                if (!$type)
+                    continue;
 
                 if (Str::lower($type) === 'product') {
                     $offers = $node['offers'] ?? [];
-                    if (isset($offers['@type'])) $offers = [$offers];
+                    if (isset($offers['@type']))
+                        $offers = [$offers];
 
-                    $price = null; $currency = null;
+                    $price = null;
+                    $currency = null;
                     foreach ((array) $offers as $o) {
-                        $price    = $price ?? ($o['price'] ?? null);
+                        $price = $price ?? ($o['price'] ?? null);
                         $currency = $currency ?? ($o['priceCurrency'] ?? null);
                     }
 
                     $title = $node['name'] ?? $node['title'] ?? null;
                     $image = $node['image'] ?? null;
-                    if (is_array($image)) $image = $image[0] ?? null;
+                    if (is_array($image))
+                        $image = $image[0] ?? null;
 
                     if ($title && $price !== null) {
-                        return [[
-                            'title'       => trim($title),
-                            'price'       => $this->normalizeNumber((string) $price),
-                            'image_url'   => $image ? $this->resolveUrl($baseUrl, $image) : null,
-                            'url'         => $this->canonicalFromHtml($html) ?: $baseUrl,
-                            'description' => $node['description'] ?? null,
-                            'stars'       => isset($node['aggregateRating']['ratingValue'])
-                                ? (float) $node['aggregateRating']['ratingValue'] : null,
-                            'currency'    => is_string($currency) ? strtoupper($currency) : null,
-                        ]];
+                        return [
+                            [
+                                'title' => trim($title),
+                                'price' => $this->normalizeNumber((string) $price),
+                                'image_url' => $image ? $this->resolveUrl($baseUrl, $image) : null,
+                                'url' => $this->canonicalFromHtml($html, $baseUrl) ?: $baseUrl,
+                                'description' => $node['description'] ?? null,
+                                'stars' => isset($node['aggregateRating']['ratingValue'])
+                                    ? (float) $node['aggregateRating']['ratingValue'] : null,
+                                'currency' => $this->cleanCurrency($currency) ?? $this->inferCurrencyFromHost($baseUrl),
+                            ]
+                        ];
                     }
                 }
 
@@ -492,9 +519,10 @@ class ScrapingService
                     foreach ((array) $node['itemListElement'] as $elt) {
                         $it = $elt['item'] ?? $elt;
                         $name = $it['name'] ?? null;
-                        $img  = $it['image'] ?? null;
-                        $url  = $it['url'] ?? null;
-                        if ($url) $url = $this->resolveUrl($baseUrl, $url);
+                        $img = $it['image'] ?? null;
+                        $url = $it['url'] ?? null;
+                        if ($url)
+                            $url = $this->resolveUrl($baseUrl, $url);
                         if ($name && $url) {
                             $items[] = [
                                 'title' => trim($name),
@@ -504,7 +532,8 @@ class ScrapingService
                             ];
                         }
                     }
-                    if ($items) return $items;
+                    if ($items)
+                        return $items;
                 }
             }
         }
@@ -513,46 +542,46 @@ class ScrapingService
 
     private function parseFromMicrodata(string $html, string $baseUrl): ?array
     {
-        // very light microdata sniffing for Product
-        if (!str_contains($html, 'itemscope')) return null;
+        if (!str_contains($html, 'itemscope'))
+            return null;
 
         $dom = $this->dom($html);
-        $xp  = new \DOMXPath($dom);
+        $xp = new \DOMXPath($dom);
 
-        // Single product
         $nodes = $xp->query("//*[@itemscope and contains(@itemtype,'schema.org/Product')]");
         if ($nodes && $nodes->length) {
             $n = $nodes->item(0);
             $title = $this->xstring($xp, ".//*[@itemprop='name']/@content | .//*[@itemprop='name']", $n);
             $price = $this->xstring($xp, ".//*[@itemprop='price']/@content | .//*[@itemprop='price']", $n);
-            $curr  = $this->xstring($xp, ".//*[@itemprop='priceCurrency']/@content | .//*[@itemprop='priceCurrency']", $n);
-            $img   = $this->xstring($xp, ".//*[@itemprop='image']/@content | .//*[@itemprop='image']/@src", $n);
+            $curr = $this->xstring($xp, ".//*[@itemprop='priceCurrency']/@content | .//*[@itemprop='priceCurrency']", $n);
+            $img = $this->xstring($xp, ".//*[@itemprop='image']/@content | .//*[@itemprop='image']/@src | .//*[@itemprop='image']/@srcset", $n);
 
             if ($title && $price !== '') {
-                return [[
-                    'title'     => $title,
-                    'price'     => $this->parsePriceText($price) ?? $this->normalizeNumber($price),
-                    'image_url' => $img ? $this->resolveUrl($baseUrl, $img) : null,
-                    'url'       => $this->canonicalFromHtml($html) ?: $baseUrl,
-                    'currency'  => $curr ? strtoupper($curr) : null,
-                ]];
+                return [
+                    [
+                        'title' => $title,
+                        'price' => $this->parsePriceText($price) ?? $this->normalizeNumber($price),
+                        'image_url' => $img ? $this->bestImageUrl($baseUrl, $img) : null,
+                        'url' => $this->canonicalFromHtml($html, $baseUrl) ?: $baseUrl,
+                        'currency' => $this->cleanCurrency($curr) ?? $this->inferCurrencyFromHost($baseUrl),
+                    ]
+                ];
             }
         }
 
-        // Item list
         $list = [];
         $cards = $xp->query("//*[@itemscope and contains(@itemtype,'schema.org/Product')]");
         foreach ($cards as $c) {
             $title = $this->xstring($xp, ".//*[@itemprop='name']/@content | .//*[@itemprop='name']", $c);
-            $url   = $this->xstring($xp, ".//*[@itemprop='url']/@href | .//*[@itemprop='url']/@content", $c);
+            $url = $this->xstring($xp, ".//*[@itemprop='url']/@href | .//*[@itemprop='url']/@content", $c);
             $price = $this->xstring($xp, ".//*[@itemprop='price']/@content | .//*[@itemprop='price']", $c);
-            $img   = $this->xstring($xp, ".//*[@itemprop='image']/@content | .//*[@itemprop='image']/@src", $c);
+            $img = $this->xstring($xp, ".//*[@itemprop='image']/@content | .//*[@itemprop='image']/@src | .//*[@itemprop='image']/@srcset", $c);
             if ($title && $url) {
                 $list[] = [
-                    'title'     => $title,
-                    'price'     => $price !== '' ? ($this->parsePriceText($price) ?? $this->normalizeNumber($price)) : null,
-                    'image_url' => $img ? $this->resolveUrl($baseUrl, $img) : null,
-                    'url'       => $this->resolveUrl($baseUrl, $url),
+                    'title' => $title,
+                    'price' => $price !== '' ? ($this->parsePriceText($price) ?? $this->normalizeNumber($price)) : null,
+                    'image_url' => $img ? $this->bestImageUrl($baseUrl, $img) : null,
+                    'url' => $this->resolveUrl($baseUrl, $url),
                 ];
             }
         }
@@ -562,19 +591,21 @@ class ScrapingService
     private function parseProduct(string $html, string $baseUrl): ?array
     {
         $dom = $this->dom($html);
-        $xp  = new \DOMXPath($dom);
+        $xp = new \DOMXPath($dom);
 
         $title = $this->extractTitle($xp);
         $price = $this->extractPrice($xp);
         $image = $this->extractImage($xp, $baseUrl);
 
         if ($title && $price !== null) {
+            $currency = $this->detectCurrencyFromText($html) ?? $this->inferCurrencyFromHost($baseUrl);
             return [
-                'title'       => $title,
-                'price'       => $price,
-                'image_url'   => $image,
-                'url'         => $this->canonicalFromHtml($html) ?: $baseUrl,
+                'title' => $title,
+                'price' => $price,
+                'image_url' => $image,
+                'url' => $this->canonicalFromHtml($html, $baseUrl) ?: $baseUrl,
                 'description' => $this->xstring($xp, "string(//meta[@name='description']/@content)"),
+                'currency' => $currency,
             ];
         }
         return null;
@@ -583,54 +614,50 @@ class ScrapingService
     private function parseProductList(string $html, string $baseUrl): array
     {
         $dom = $this->dom($html);
-        $xp  = new \DOMXPath($dom);
+        $xp = new \DOMXPath($dom);
         $out = [];
 
         // WebScraper test site thumbnails
         $nodes = $xp->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' thumbnail ') and .//a[contains(@class,'title')]]");
         foreach ($nodes as $node) {
-            $title = trim((string) $xp->evaluate(
-                "string(.//a[contains(@class,'title')]/@title | .//a[contains(@class,'title')])",
-                $node
-            ));
+            $title = trim((string) $xp->evaluate("string(.//a[contains(@class,'title')]/@title | .//a[contains(@class,'title')])", $node));
             $priceRaw = trim((string) $xp->evaluate("string(.//h4[contains(@class,'price')])", $node));
-            $desc     = trim((string) $xp->evaluate("string(.//p[contains(@class,'description')])", $node));
-            $imgSrc   = trim((string) $xp->evaluate("string(.//img/@src | .//img/@data-src)", $node));
-            $href     = trim((string) $xp->evaluate("string(.//a[contains(@class,'title')]/@href)", $node));
+            $desc = trim((string) $xp->evaluate("string(.//p[contains(@class,'description')])", $node));
+            $imgAttr = trim((string) $xp->evaluate("string(.//img/@srcset | .//img/@data-srcset | .//img/@src | .//img/@data-src)", $node));
+            $href = trim((string) $xp->evaluate("string(.//a[contains(@class,'title')]/@href)", $node));
 
             if ($title !== '') {
                 $out[] = [
-                    'title'       => $title,
-                    'price'       => $this->parsePriceText($priceRaw),
-                    'image_url'   => $imgSrc !== '' ? $this->resolveUrl($baseUrl, $imgSrc) : null,
-                    'url'         => $href !== '' ? $this->resolveUrl($baseUrl, $href) : null,
+                    'title' => $title,
+                    'price' => $this->parsePriceText($priceRaw),
+                    'image_url' => $imgAttr !== '' ? $this->bestImageUrl($baseUrl, $imgAttr) : null,
+                    'url' => $href !== '' ? $this->resolveUrl($baseUrl, $href) : null,
                     'description' => $desc !== '' ? $desc : null,
-                    'stars'       => (float) $xp->evaluate("count(.//span[contains(@class,'glyphicon-star') and not(contains(@class,'-empty'))])", $node) ?: null,
+                    'stars' => (float) $xp->evaluate("count(.//span[contains(@class,'glyphicon-star') and not(contains(@class,'-empty'))])", $node) ?: null,
                 ];
             }
         }
 
-        // Generic grids (defensive)
         if (empty($out)) {
             $cards = $xp->query("//article|//li[contains(@class,'product')]|//div[contains(@class,'product-card')]");
             foreach ($cards as $c) {
                 $title = $this->xstring($xp, "string(.//h2|.//h3|.//*[contains(@class,'title')])", $c);
                 $price = $this->xstring($xp, "string(.//*[contains(@class,'price') or contains(@id,'price')])", $c);
-                $href  = $this->xstring($xp, "string(.//a[@href][contains(.,'$title')]/@href | .//a[@href][1]/@href)", $c);
-                $img   = $this->xstring($xp, "string(.//img/@src | .//img/@data-src)", $c);
+                $href = $this->xstring($xp, "string(.//a[@href][contains(.,'$title')]/@href | .//a[@href][1]/@href)", $c);
+                $img = $this->xstring($xp, "string(.//img/@srcset | .//img/@data-srcset | .//img/@src | .//img/@data-src)", $c);
 
                 if ($title) {
                     $out[] = [
-                        'title'     => trim($title),
-                        'price'     => $price !== '' ? $this->parsePriceText($price) : null,
-                        'image_url' => $img ? $this->resolveUrl($baseUrl, $img) : null,
-                        'url'       => $href ? $this->resolveUrl($baseUrl, $href) : null,
+                        'title' => trim($title),
+                        'price' => $price !== '' ? $this->parsePriceText($price) : null,
+                        'image_url' => $img ? $this->bestImageUrl($baseUrl, $img) : null,
+                        'url' => $href ? $this->resolveUrl($baseUrl, $href) : null,
                     ];
                 }
             }
         }
 
-        return array_values(array_filter($out, fn($r) => $r['title'] !== '' ));
+        return array_values(array_filter($out, fn($r) => $r['title'] !== ''));
     }
 
     private function extractTitle(\DOMXPath $xp): ?string
@@ -646,7 +673,8 @@ class ScrapingService
         ];
         foreach ($selectors as $sel) {
             $val = trim((string) $xp->evaluate($sel));
-            if ($val !== '') return $val;
+            if ($val !== '')
+                return $val;
         }
         return null;
     }
@@ -666,7 +694,8 @@ class ScrapingService
             $raw = trim((string) $xp->evaluate($sel));
             if ($raw !== '') {
                 $p = $this->parsePriceText($raw);
-                if ($p !== null) return $p;
+                if ($p !== null)
+                    return $p;
             }
         }
         return null;
@@ -677,15 +706,16 @@ class ScrapingService
         $selectors = [
             'string(//meta[@property="og:image"]/@content)',
             'string(//link[@rel="image_src"]/@href)',
-            'string(//img[@id="landingImage"]/@src)',
-            'string(//img[contains(@class,"product")]/@src)',
-            'string(//img[contains(@class,"main")]/@src)',
-            'string(//img[@data-testid="product-image"]/@src)',
-            'string(//img[1]/@src)',
+            'string(//img[@id="landingImage"]/@srcset | //img[@id="landingImage"]/@src)',
+            'string(//img[contains(@class,"product")]/@srcset | //img[contains(@class,"product")]/@src)',
+            'string(//img[contains(@class,"main")]/@srcset | //img[contains(@class,"main")]/@src)',
+            'string(//img[@data-testid="product-image"]/@srcset | //img[@data-testid="product-image"]/@src)',
+            'string(//img[1]/@srcset | //img[1]/@src)',
         ];
         foreach ($selectors as $sel) {
-            $src = trim((string) $xp->evaluate($sel));
-            if ($src !== '') return $this->resolveUrl($baseUrl, $src);
+            $attr = trim((string) $xp->evaluate($sel));
+            if ($attr !== '')
+                return $this->bestImageUrl($baseUrl, $attr);
         }
         return null;
     }
@@ -693,31 +723,34 @@ class ScrapingService
     private function extractLinks(string $html, string $baseUrl, string $scopePrefix): array
     {
         $dom = $this->dom($html);
-        $xp  = new \DOMXPath($dom);
+        $xp = new \DOMXPath($dom);
 
         $found = [];
 
         foreach ($xp->query("//a[@href]") as $a) {
             $href = trim($a->getAttribute('href'));
-            if ($href === '' || $href[0] === '#') continue;
+            if ($href === '' || $href[0] === '#')
+                continue;
 
             $abs = $this->resolveUrl($baseUrl, $href);
-            $p   = parse_url($abs); $pb = parse_url($baseUrl);
-            if (!$p || !$pb) continue;
-            if (($p['host'] ?? '') !== ($pb['host'] ?? '')) continue;
+            $p = parse_url($abs);
+            $pb = parse_url($baseUrl);
+            if (!$p || !$pb)
+                continue;
+            if (($p['host'] ?? '') !== ($pb['host'] ?? ''))
+                continue;
 
             $path = $p['path'] ?? '/';
-            if (!str_starts_with($path, $scopePrefix)) continue;
+            if (!str_starts_with($path, $scopePrefix))
+                continue;
 
             $found[] = $this->normalizeUrl($abs);
         }
 
-        // rel=next
         foreach ($xp->query("//link[@rel='next']/@href") as $n) {
             $found[] = $this->normalizeUrl($this->resolveUrl($baseUrl, $n->nodeValue));
         }
 
-        // Pagination blocks
         foreach ($xp->query("//ul[contains(@class,'pagination')]//a[@href]") as $a) {
             $found[] = $this->normalizeUrl($this->resolveUrl($baseUrl, $a->getAttribute('href')));
         }
@@ -725,7 +758,7 @@ class ScrapingService
         return array_values(array_unique($found));
     }
 
-    // ========== Utilities ==========
+    // -------- Utilities --------
 
     private function nextUA(): string
     {
@@ -746,7 +779,6 @@ class ScrapingService
         if (!str_contains($html, '<meta charset=')) {
             $html = '<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />' . $html;
         }
-        // If page declares another charset, DOM will still handle it; otherwise UTF-8
         return $html;
     }
 
@@ -771,19 +803,21 @@ class ScrapingService
             return $scheme . ':' . $maybeRelative;
         }
         $baseUri = Utils::uriFor($base);
-        $relUri  = Utils::uriFor($maybeRelative);
+        $relUri = Utils::uriFor($maybeRelative);
         return (string) UriResolver::resolve($baseUri, $relUri);
     }
 
     private function normalizeUrl(string $url): string
     {
         $p = parse_url($url);
-        if (!$p) return $url;
+        if (!$p)
+            return $url;
 
         $scheme = strtolower($p['scheme'] ?? 'http');
-        $host   = strtolower($p['host'] ?? '');
-        $path   = $p['path'] ?? '/';
-        $query  = $p['query'] ?? '';
+        $host = strtolower($p['host'] ?? '');
+        $path = $p['path'] ?? '/';
+        $query = $p['query'] ?? '';
+        $port = $p['port'] ?? null;
 
         if ($path !== '/' && str_ends_with($path, '/')) {
             $path = rtrim($path, '/');
@@ -791,35 +825,49 @@ class ScrapingService
 
         if ($query !== '') {
             parse_str($query, $q);
+            // strip common tracking params
+            $q = array_filter($q, function ($v, $k) {
+                return !preg_match('/^(utm_|fbclid$|gclid$|mc_eid$|spm$|yclid$|_hsenc$|_hsmi$)/i', $k);
+            }, ARRAY_FILTER_USE_BOTH);
             ksort($q);
             $query = http_build_query($q);
         }
 
-        $out = $scheme . '://' . $host . $path;
-        if ($query !== '') $out .= '?' . $query;
+        // remove default ports
+        if (($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443)) {
+            $port = null;
+        }
+
+        $out = $scheme . '://' . $host . ($port ? ':' . $port : '') . $path;
+        if ($query !== '')
+            $out .= '?' . $query;
         return $out;
     }
 
-    private function canonicalFromHtml(string $html): ?string
+    private function canonicalFromHtml(string $html, string $baseUrl): ?string
     {
         if (preg_match('#<link[^>]+rel=["\']canonical["\'][^>]+href=["\']([^"\']+)#i', $html, $m)) {
-            return $m[1];
+            $href = trim($m[1]);
+            return $href !== '' ? $this->resolveUrl($baseUrl, $href) : null;
         }
         return null;
     }
 
     private function parsePriceText(string $txt): ?float
     {
-        // normalize whitespace + strip currency words/symbols to improve hit rate
         $txt = trim(preg_replace('/\s+/', ' ', $txt));
+        // capture currency for later
+        $currency = $this->detectCurrencyFromText($txt);
+        // remove common currency tokens/symbols for parsing numbers
         $txt = preg_replace('/[A-Z]{2,3}\b|EGP|USD|EUR|SAR|AED|GBP|\$|€|£|ر\.?س|ج\.?م/u', ' ', $txt);
         $txt = trim(preg_replace('/\s+/', ' ', $txt));
 
-        if (!preg_match('/([0-9][0-9\.\,\s]*)/', $txt, $m)) return null;
+        if (!preg_match('/([0-9][0-9\.\,\s]*)/', $txt, $m))
+            return null;
         $num = trim($m[1]);
 
         $lastComma = strrpos($num, ',');
-        $lastDot   = strrpos($num, '.');
+        $lastDot = strrpos($num, '.');
 
         if ($lastComma !== false && $lastDot !== false) {
             if ($lastComma > $lastDot) {
@@ -839,7 +887,7 @@ class ScrapingService
             $parts = explode('.', $num);
             if (count($parts) > 2) {
                 $last = array_pop($parts);
-                $num  = implode('', $parts) . '.' . $last;
+                $num = implode('', $parts) . '.' . $last;
             }
         }
 
@@ -850,22 +898,47 @@ class ScrapingService
     private function normalizeNumber(string $n): ?float
     {
         $n = trim($n);
-        if ($n === '') return null;
+        if ($n === '')
+            return null;
         $n = str_replace([',', ' '], ['', ''], $n);
         return is_numeric($n) ? (float) $n : null;
     }
 
+    private function bestImageUrl(string $baseUrl, string $attr): ?string
+    {
+        // If it's a srcset, pick the largest width candidate
+        if (str_contains($attr, ' ')) {
+            // format: "url1 320w, url2 640w, url3 1024w"
+            $best = null;
+            $bestW = -1;
+            foreach (explode(',', $attr) as $part) {
+                $part = trim($part);
+                if ($part === '')
+                    continue;
+                [$u, $w] = array_pad(preg_split('/\s+/', $part), 2, null);
+                $width = 0;
+                if ($w && preg_match('/(\d+)w/', $w, $m))
+                    $width = (int) $m[1];
+                if ($width >= $bestW) {
+                    $bestW = $width;
+                    $best = $u;
+                }
+            }
+            return $best ? $this->resolveUrl($baseUrl, $best) : null;
+        }
+        return $this->resolveUrl($baseUrl, $attr);
+    }
+
     private function dbSanitize(array $row): array
     {
-        // keep only columns your Product table expects; adjust as needed
         return [
-            'title'       => Arr::get($row, 'title'),
-            'price'       => Arr::get($row, 'price'),
-            'image_url'   => Arr::get($row, 'image_url'),
-            'url'         => Arr::get($row, 'url'),
+            'title' => Arr::get($row, 'title'),
+            'price' => Arr::get($row, 'price'),
+            'image_url' => Arr::get($row, 'image_url'),
+            'url' => Arr::get($row, 'url'),
             'description' => Arr::get($row, 'description'),
-            'stars'       => Arr::get($row, 'stars'),
-            'currency'    => Arr::get($row, 'currency'),
+            'stars' => Arr::get($row, 'stars'),
+            'currency' => Arr::get($row, 'currency'),
         ];
     }
 
@@ -875,33 +948,35 @@ class ScrapingService
         return str_contains($b, 'captcha') || str_contains($b, 'are you a human') || str_contains($b, 'cloudflare');
     }
 
-    // ========== robots.txt (minimal) ==========
+    // -------- robots.txt (minimal) --------
 
     private function robotsAllow(string $url): bool
     {
         try {
             $p = parse_url($url);
-            if (!$p) return true;
+            if (!$p)
+                return true;
             $scheme = $p['scheme'] ?? 'https';
-            $host   = $p['host'] ?? '';
-            $path   = $p['path'] ?? '/';
+            $host = $p['host'] ?? '';
+            $path = $p['path'] ?? '/';
 
             $key = "robots:$host";
             $rules = Cache::get($key);
             if (!$rules) {
                 $robUrl = "$scheme://$host/robots.txt";
                 $res = $this->client->get($robUrl, ['timeout' => 5]);
-                if ($res->getStatusCode() !== 200) return true;
+                if ($res->getStatusCode() !== 200)
+                    return true;
                 $rules = $this->parseRobots((string) $res->getBody());
-                Cache::put($key, $rules, now()->addHours(6));
+                Cache::put($key, $rules, now()->addMinutes($this->cacheTtlMinutes));
             }
 
-            // very basic: check Disallow
             foreach ($rules['disallow'] as $dis) {
-                if ($dis === '/') return false;
-                if ($dis !== '' && str_starts_with($path, $dis)) return false;
+                if ($dis === '/')
+                    return false;
+                if ($dis !== '' && str_starts_with($path, $dis))
+                    return false;
             }
-            // optional crawl-delay pacing
             if ($cd = $rules['crawl_delay']) {
                 $ms = max((int) ($cd * 1000), $this->minDelayMs);
                 $this->minDelayMs = max($this->minDelayMs, $ms);
@@ -921,7 +996,8 @@ class ScrapingService
 
         foreach ($lines as $line) {
             $line = trim(preg_replace('/#.*/', '', $line));
-            if ($line === '') continue;
+            if ($line === '')
+                continue;
 
             if (stripos($line, 'User-agent:') === 0) {
                 $ua = trim(substr($line, 11));
@@ -938,10 +1014,49 @@ class ScrapingService
         return ['disallow' => $disallow, 'crawl_delay' => $crawlDelay];
     }
 
-    // ========== Caching keys ==========
+    // -------- Currency helpers --------
+
+    private function detectCurrencyFromText(string $txt): ?string
+    {
+        $map = [
+            '$' => 'USD',
+            '€' => 'EUR',
+            '£' => 'GBP',
+            'ج.م' => 'EGP',
+            'جنيه' => 'EGP',
+            'ريال' => 'SAR',
+            'ر.س' => 'SAR',
+            'درهم' => 'AED',
+        ];
+        foreach ($map as $sym => $code) {
+            if (Str::contains($txt, $sym))
+                return $code;
+        }
+        if (preg_match('/\b(USD|EUR|GBP|EGP|SAR|AED)\b/i', $txt, $m)) {
+            return strtoupper($m[1]);
+        }
+        return null;
+    }
+
+    private function cleanCurrency(?string $code): ?string
+    {
+        if (!$code)
+            return null;
+        $code = strtoupper(trim($code));
+        return preg_match('/^(USD|EUR|GBP|EGP|SAR|AED)$/', $code) ? $code : null;
+    }
+
+    private function inferCurrencyFromHost(string $baseUrl): ?string
+    {
+        $host = parse_url($baseUrl, PHP_URL_HOST) ?? '';
+        // Add your domain heuristics here if needed
+        return null;
+    }
+
+    // -------- Cache keys --------
 
     private function ck(string $url, string $suffix): string
     {
-        return 'scraper:'.md5($url).":$suffix";
+        return 'scraper:' . md5($url) . ":$suffix";
     }
 }
