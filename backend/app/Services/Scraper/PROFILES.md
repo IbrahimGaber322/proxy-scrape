@@ -2,12 +2,14 @@
 
 ## Current Structure
 
-The scraper uses a simple abstract class pattern with only 3 core files:
+The scraper uses a simple abstract class pattern with these core files:
 
-1. **WebsiteProfile.php** - Abstract base class + built-in profiles
-2. **ScrapingService.php** - Main service (203 lines)
-3. **HttpFetcher.php** - HTTP client
-4. **HtmlUtils.php** - DOM/URL utilities
+1. **WebsiteProfile.php** - Abstract base class
+2. **GenericProfile.php** - Default profile for unknown websites
+3. **WebScraperProfile.php** - Profile for webscraper.io test sites
+4. **ScrapingService.php** - Main service (203 lines)
+5. **HttpFetcher.php** - HTTP client
+6. **HtmlUtils.php** - DOM/URL utilities
 
 ## Adding a New Website Profile - Complete Steps
 
