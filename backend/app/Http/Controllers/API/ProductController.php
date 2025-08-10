@@ -263,8 +263,17 @@ class ProductController extends Controller
             'maxPages' => 'nullable|integer|min:1|max:2000',
         ]);
 
-        $deep = filter_var($request->input('deep', true), FILTER_VALIDATE_BOOLEAN);
+        $deep = filter_var($request->input('deep', false), FILTER_VALIDATE_BOOLEAN);
         $maxPages = (int) $request->input('maxPages', 500);
+
+        // Set execution time limit based on scraping mode
+        $timeLimit = $deep ? 300 : 90; // 5 minutes for deep crawl, 90 seconds for single page
+        set_time_limit($timeLimit);
+
+        // Auto-detect scraping mode based on URL pattern if not explicitly set
+        if (!$request->has('deep')) {
+            $deep = $this->shouldUseDeepCrawl($request->url);
+        }
 
         if ($deep) {
             $count = $this->scrapingService->crawlAndStore($request->url, $maxPages);
@@ -287,5 +296,61 @@ class ProductController extends Controller
             'success' => false,
             'message' => 'Failed to scrape',
         ], 422);
+    }
+
+    /**
+     * Determine if URL should use deep crawl based on pattern analysis
+     */
+    private function shouldUseDeepCrawl(string $url): bool
+    {
+        $url = strtolower($url);
+        
+        // Category/listing page indicators (use deep crawl)
+        $categoryPatterns = [
+            '/category/',
+            '/categories/',
+            '/shop/',
+            '/products/',
+            '/collection/',
+            '/collections/',
+            '/browse/',
+            '/search/',
+            '/laptop/',
+            '/computer/',
+            '/phone/',
+            '/electronics/'
+        ];
+        
+        foreach ($categoryPatterns as $pattern) {
+            if (strpos($url, $pattern) !== false) {
+                return true;
+            }
+        }
+        
+        // Single product page indicators (don't use deep crawl)
+        $productPatterns = [
+            '/product/',
+            '/item/',
+            '/p/',
+            '/details/',
+            '-p-',
+            '/dp/',
+            '/pid/',
+            '/model/'
+        ];
+        
+        foreach ($productPatterns as $pattern) {
+            if (strpos($url, $pattern) !== false) {
+                return false;
+            }
+        }
+        
+        // Check for numeric product IDs (usually single products)
+        if (preg_match('/\/\d+(?:\/|$)/', $url)) {
+            return false;
+        }
+        
+        // Default to false (single product) for safety
+        return false;
     }
 }

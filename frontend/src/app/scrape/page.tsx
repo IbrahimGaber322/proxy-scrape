@@ -11,14 +11,22 @@ interface ScrapeResult {
   inserted?: number;
 }
 
+interface ProgressState {
+  phase: 'analyzing' | 'scraping' | 'processing' | 'complete';
+  message: string;
+  elapsed: number;
+}
+
 export default function ScrapePage() {
   const [url, setUrl] = useState("");
   const [deep, setDeep] = useState(false);
   const [maxPages, setMaxPages] = useState(100);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<ProgressState | null>(null);
   const [result, setResult] = useState<ScrapeResult | null>(null);
   const [scrapedProducts, setScrapedProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [urlSuggestion, setUrlSuggestion] = useState<string>("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,8 +34,48 @@ export default function ScrapePage() {
     setResult(null);
     setScrapedProducts([]);
     setError(null);
+    setProgress(null);
+
+    // Start progress simulation
+    const startTime = Date.now();
+    let progressTimer: NodeJS.Timeout;
+
+    const updateProgress = () => {
+      const elapsed = Math.floor((Date.now() - startTime) / 1000);
+      
+      if (elapsed < 3) {
+        setProgress({
+          phase: 'analyzing',
+          message: 'Analyzing URL and detecting page structure...',
+          elapsed
+        });
+      } else if (elapsed < 8) {
+        setProgress({
+          phase: 'scraping',
+          message: deep 
+            ? `Crawling pages and extracting products... (${Math.min(elapsed - 2, maxPages)} pages processed)`
+            : 'Extracting product information from page...',
+          elapsed
+        });
+      } else {
+        setProgress({
+          phase: 'processing',
+          message: 'Processing and saving product data...',
+          elapsed
+        });
+      }
+    };
+
+    updateProgress();
+    progressTimer = setInterval(updateProgress, 1000);
 
     try {
+      // Create abort controller for timeout
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        controller.abort();
+      }, deep ? 300000 : 60000); // 5 minutes for deep crawl, 1 minute for single page
+
       const response = await fetch("http://localhost:8000/api/scrape", {
         method: "POST",
         headers: {
@@ -38,7 +86,10 @@ export default function ScrapePage() {
           deep,
           maxPages: deep ? maxPages : undefined 
         }),
+        signal: controller.signal,
       });
+
+      clearTimeout(timeoutId);
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -48,15 +99,29 @@ export default function ScrapePage() {
       setResult(data);
 
       if (data.success) {
+        setProgress({
+          phase: 'complete',
+          message: 'Successfully completed! Fetching scraped products...',
+          elapsed: Math.floor((Date.now() - startTime) / 1000)
+        });
+        
         // Fetch the latest products to show what was just scraped
         await fetchLatestProducts();
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "An unexpected error occurred."
-      );
+      if (err instanceof Error) {
+        if (err.name === 'AbortError') {
+          setError(`Request timed out. Please try again with fewer pages or a simpler URL.`);
+        } else {
+          setError(err.message);
+        }
+      } else {
+        setError("An unexpected error occurred.");
+      }
     } finally {
+      clearInterval(progressTimer);
       setLoading(false);
+      setProgress(null);
     }
   };
 
@@ -76,6 +141,43 @@ export default function ScrapePage() {
       }
     } catch (err) {
       console.error("Failed to fetch latest products:", err);
+    }
+  };
+
+  // Auto-detect URL type and provide suggestions
+  const handleUrlChange = (newUrl: string) => {
+    setUrl(newUrl);
+    
+    if (!newUrl.trim()) {
+      setUrlSuggestion("");
+      return;
+    }
+
+    const lowerUrl = newUrl.toLowerCase();
+    
+    // Check for category/listing patterns
+    const categoryPatterns = [
+      'category', 'categories', 'shop', 'products', 'collection', 
+      'collections', 'browse', 'search', 'laptop', 'computer', 'phone'
+    ];
+    
+    // Check for product patterns  
+    const productPatterns = [
+      'product', 'item', '/p/', 'details', '-p-', '/dp/', '/pid/', 'model'
+    ];
+    
+    const hasCategory = categoryPatterns.some(pattern => lowerUrl.includes(pattern));
+    const hasProduct = productPatterns.some(pattern => lowerUrl.includes(pattern));
+    const hasNumericId = /\/\d+(?:\/|$)/.test(lowerUrl);
+    
+    if (hasCategory && !hasProduct) {
+      setUrlSuggestion("🔍 This looks like a category page - Deep crawl recommended");
+      setDeep(true);
+    } else if (hasProduct || hasNumericId) {
+      setUrlSuggestion("📦 This looks like a single product page - Deep crawl not needed");
+      setDeep(false);
+    } else {
+      setUrlSuggestion("❓ URL type unclear - Deep crawl will be auto-detected");
     }
   };
 
@@ -133,16 +235,22 @@ export default function ScrapePage() {
                       className="w-full text-black border border-gray-300 rounded-lg px-4 py-3 pl-10 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
                       placeholder="https://example.com/product-page"
                       value={url}
-                      onChange={(e) => setUrl(e.target.value)}
+                      onChange={(e) => handleUrlChange(e.target.value)}
                       required
                     />
                     <svg className="absolute left-3 top-3.5 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                     </svg>
                   </div>
-                  <p className="text-xs text-gray-600 mt-1">
-                    Enter a product page or category URL to scrape
-                  </p>
+                  {urlSuggestion ? (
+                    <p className="text-xs text-blue-700 mt-2 bg-blue-50 px-3 py-1 rounded-md border border-blue-200">
+                      {urlSuggestion}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-600 mt-1">
+                      Enter a product page or category URL to scrape
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center p-3 bg-gray-50 rounded-lg border border-gray-200">
@@ -204,6 +312,47 @@ export default function ScrapePage() {
                     </>
                   )}
                 </button>
+
+                {/* Progress Indicator */}
+                {loading && progress && (
+                  <div className="mt-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center">
+                        <div className="animate-pulse bg-blue-500 rounded-full p-1 mr-2">
+                          <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            {progress.phase === 'analyzing' && (
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v6a2 2 0 002 2h6a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                            )}
+                            {progress.phase === 'scraping' && (
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            )}
+                            {progress.phase === 'processing' && (
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                            )}
+                            {progress.phase === 'complete' && (
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                            )}
+                          </svg>
+                        </div>
+                        <span className="font-medium text-blue-900 capitalize">{progress.phase}</span>
+                      </div>
+                      <span className="text-sm text-blue-700 font-mono">{progress.elapsed}s</span>
+                    </div>
+                    <p className="text-sm text-blue-800 mb-3">{progress.message}</p>
+                    
+                    {/* Progress Bar */}
+                    <div className="w-full bg-blue-100 rounded-full h-2">
+                      <div 
+                        className="bg-gradient-to-r from-blue-600 to-indigo-600 h-2 rounded-full transition-all duration-500 animate-pulse"
+                        style={{
+                          width: progress.phase === 'analyzing' ? '25%' : 
+                                 progress.phase === 'scraping' ? '60%' : 
+                                 progress.phase === 'processing' ? '85%' : '100%'
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </form>
 
               {/* Status Messages */}
@@ -374,7 +523,7 @@ export default function ScrapePage() {
                     <div>
                       <strong className="text-gray-900">Laptop Category:</strong>
                       <button 
-                        onClick={() => setUrl('https://webscraper.io/test-sites/e-commerce/allinone/computers/laptops')}
+                        onClick={() => handleUrlChange('https://webscraper.io/test-sites/e-commerce/allinone/computers/laptops')}
                         className="ml-2 text-blue-600 hover:text-blue-800 underline cursor-pointer flex"
                       >
                         webscraper.io/test-sites/e-commerce/allinone/computers/laptops
@@ -386,7 +535,7 @@ export default function ScrapePage() {
                     <div>
                       <strong className="text-gray-900">Single Product:</strong>
                       <button 
-                        onClick={() => setUrl('https://webscraper.io/test-sites/e-commerce/allinone/product/60')}
+                        onClick={() => handleUrlChange('https://webscraper.io/test-sites/e-commerce/allinone/product/60')}
                         className="ml-2 text-blue-600 hover:text-blue-800 underline cursor-pointer flex"
                       >
                         https://webscraper.io/test-sites/e-commerce/allinone/product/60

@@ -35,8 +35,8 @@ final class HttpFetcher
 
     public function __construct()
     {
-        $this->timeout = (int) env('SCRAPER_TIMEOUT', 30);
-        $this->connectTimeout = (int) env('SCRAPER_CONNECT_TIMEOUT', 10);
+        $this->timeout = (int) env('SCRAPER_TIMEOUT', 45); // Increased from 30 to 45
+        $this->connectTimeout = (int) env('SCRAPER_CONNECT_TIMEOUT', 15); // Increased from 10 to 15
         $this->maxRetries = (int) env('SCRAPER_MAX_RETRIES', 3);
         $this->maxRedirects = (int) env('SCRAPER_MAX_REDIRECTS', 5);
         $this->cacheTtlMinutes = (int) env('SCRAPER_CACHE_MINUTES', 360);

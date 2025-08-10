@@ -1,7 +1,7 @@
 import { Product, ApiResponse, PaginationParams } from '@/types/product';
 
 // Server-side API URL (should be configurable via environment variables)
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
 
 export async function fetchProducts(params: PaginationParams = {}): Promise<ApiResponse<Product[]>> {
   const searchParams = new URLSearchParams();
