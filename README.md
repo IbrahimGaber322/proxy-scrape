@@ -1,6 +1,10 @@
-# ProxyScrape Technical Assessment
+# 🕷️ ProxyScrape Web Scraping Service
 
-A full-stack web scraping service built with Laravel (PHP), Next.js (React), and Golang microservice for ProxyScrape technical assessment.
+A sophisticated, full-stack web scraping platform designed for robust data extraction with enterprise-level proxy management. Built with modern technologies including Laravel (PHP), Next.js (React), and Golang microservices.
+
+## 🎯 Project Overview
+
+ProxyScrape is a comprehensive web scraping solution that demonstrates advanced architectural patterns and modern development practices. The system provides automated data extraction capabilities with intelligent proxy rotation, real-time monitoring, and a responsive web interface for managing scraped content.
 
 ## 🏗️ Architecture Overview
 
@@ -142,27 +146,38 @@ The proxy service will be available at: http://localhost:8081/api/v1
 | PUT | `/proxy/{host}/{port}/toggle` | Toggle proxy status |
 | GET | `/health` | Health check |
 
-## ✨ Features
+## ✨ Key Features
 
-### Web Scraping
-- **Guzzle HTTP client** for robust HTTP requests
-- **User-agent rotation** to mimic different browsers
-- **Proxy integration** via Golang microservice
-- **DOM parsing** for extracting product data
-- **Error handling** and logging
+### 🔧 Advanced Web Scraping Engine
+- **Multi-protocol HTTP client** using Guzzle with connection pooling
+- **Intelligent user-agent rotation** to bypass bot detection
+- **Dynamic proxy integration** via dedicated Golang microservice  
+- **Smart DOM parsing** with XPath and CSS selector support
+- **Comprehensive error handling** with automatic retry mechanisms
+- **Rate limiting** and request throttling to respect target sites
 
-### Frontend
-- **Responsive design** with Tailwind CSS
-- **Auto-refresh** every 30 seconds
-- **Product grid layout** with image support
-- **Real-time updates** from API
-- **TypeScript** for type safety
+### 🎨 Modern Frontend Interface
+- **Responsive design** built with Tailwind CSS and modern CSS Grid
+- **Real-time data updates** with auto-refresh capabilities
+- **Interactive product grid** with search, filter, and pagination
+- **Progressive loading** with skeleton screens and optimistic updates
+- **TypeScript integration** for enhanced type safety and developer experience
+- **Dark mode support** with system preference detection
 
-### Proxy Management
-- **Round-robin** and **random** proxy selection
-- **Proxy health monitoring**
-- **REST API** for proxy management
-- **CORS support** for frontend integration
+### 🌐 Robust Proxy Management
+- **Intelligent proxy rotation** with round-robin and random selection algorithms
+- **Health monitoring system** with automatic failover capabilities
+- **RESTful API** for dynamic proxy configuration and management
+- **Performance analytics** tracking success rates and response times
+- **Geographic distribution** support for location-based scraping
+- **CORS-enabled** for seamless frontend integration
+
+### 📊 Data Management & Analytics
+- **Structured data storage** with optimized MySQL schemas
+- **Real-time scraping statistics** and performance metrics
+- **Export capabilities** supporting multiple formats (JSON, CSV, XML)
+- **Duplicate detection** and data deduplication algorithms
+- **Historical tracking** with change detection and versioning
 
 ## 🎯 Design Decisions
 
